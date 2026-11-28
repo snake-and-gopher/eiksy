@@ -1,0 +1,22 @@
+name: Cleanup workflow artifacts
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    name: Remove expired workflow artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Remove artifacts older than 1 day
+        uses: c-hive/gha-remove-artifacts@v1
+        with:
+          age: "1 day"
+          # Preserve artifacts produced by tagged release runs.
+          skip-tags: true

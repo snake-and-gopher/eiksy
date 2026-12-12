@@ -49,10 +49,11 @@ func (m *Manager) Connect(ctx context.Context, tabID, host string, port int, use
 	if err != nil {
 		return err
 	}
-	config, err := buildClientConfig(user, password, options, hostKey)
+	config, cleanupAuth, err := buildClientConfig(user, password, options, host, hostKey)
 	if err != nil {
 		return err
 	}
+	defer cleanupAuth()
 	address := net.JoinHostPort(host, strconv.Itoa(port))
 	netConn, err := dialTarget(ctx, address, config, options)
 	if err != nil {
@@ -342,16 +343,19 @@ func hostKeyCallback() (xssh.HostKeyCallback, error) {
 	return callback, nil
 }
 
-func buildClientConfig(user, password string, options map[string]string, hostKeyCallback xssh.HostKeyCallback) (*xssh.ClientConfig, error) {
-	authMethods, err := sshauth.BuildAuthMethods(password, options)
+func buildClientConfig(user, password string, options map[string]string, target string, hostKeyCallback xssh.HostKeyCallback) (*xssh.ClientConfig, func(), error) {
+	authMethods, cleanup, err := sshauth.BuildAuthMethods(password, options, target)
 	if err != nil {
-		return nil, err
+		return nil, func() {}, err
 	}
-	return &xssh.ClientConfig{User: user, Auth: authMethods, HostKeyCallback: hostKeyCallback}, nil
+	return &xssh.ClientConfig{User: user, Auth: authMethods, HostKeyCallback: hostKeyCallback}, cleanup, nil
 }
 
 func dialTarget(ctx context.Context, address string, config *xssh.ClientConfig, options map[string]string) (net.Conn, error) {
 	proxyJump := strings.TrimSpace(optionValue(options, "proxy_jump"))
+	if proxyJump != "" && strings.EqualFold(strings.TrimSpace(optionValue(options, "auth_method")), "kerberos") {
+		return nil, fmt.Errorf("Kerberos authentication with ProxyJump is not supported yet")
+	}
 	if proxyJump == "" {
 		dialer := &net.Dialer{}
 		netConn, err := dialer.DialContext(ctx, "tcp", address)

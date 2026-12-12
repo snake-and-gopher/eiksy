@@ -87,7 +87,7 @@ type SessionFormState = {
   username: string;
   password: string;
   keyPassphrase: string;
-  authMethod: "password" | "key";
+  authMethod: "password" | "key" | "kerberos";
   privateKeyPath: string;
   protocolId: string;
   tags: string[];
@@ -1111,10 +1111,9 @@ class EiksyShell {
       ?.querySelector<HTMLSelectElement>('select[name="authMethod"]')
       ?.addEventListener("change", (event) => {
         this.syncSessionFormFromDOM();
+        const value = (event.currentTarget as HTMLSelectElement).value;
         this.sessionForm.authMethod =
-          (event.currentTarget as HTMLSelectElement).value === "key"
-            ? "key"
-            : "password";
+          value === "key" || value === "kerberos" ? value : "password";
         this.render();
       });
 
@@ -1890,9 +1889,10 @@ class EiksyShell {
         const formData = new FormData(form);
         this.commitSessionTagDraft();
         const protocolId = String(formData.get("protocolId") ?? "ssh");
+        const authMethodValue = String(formData.get("authMethod") ?? "password");
         const authMethod =
-          String(formData.get("authMethod") ?? "password") === "key"
-            ? "key"
+          authMethodValue === "key" || authMethodValue === "kerberos"
+            ? authMethodValue
             : "password";
         const privateKeyPath = String(formData.get("privateKeyPath") ?? "");
         const host = String(formData.get("host") ?? "").trim();
@@ -3452,9 +3452,11 @@ class EiksyShell {
   private sessionFormFromProfile(profile: sessions.Profile): SessionFormState {
     const options = profile.options ?? {};
     const authMethod =
-      options.auth_method === "key" && this.supportsKeyAuth(profile.protocolId)
-        ? "key"
-        : "password";
+      options.auth_method === "kerberos"
+        ? "kerberos"
+        : options.auth_method === "key" && this.supportsKeyAuth(profile.protocolId)
+          ? "key"
+          : "password";
     return {
       name: profile.name || profile.host || "",
       host: profile.host || "",
@@ -3522,6 +3524,7 @@ class EiksyShell {
                                     <select name="authMethod">
                                         <option value="password" ${this.sessionForm.authMethod === "password" ? "selected" : ""}>Password</option>
                                         <option value="key" ${this.sessionForm.authMethod === "key" ? "selected" : ""}>SSH key</option>
+                                        <option value="kerberos" ${this.sessionForm.authMethod === "kerberos" ? "selected" : ""}>Kerberos (current OS session)</option>
                                     </select>
                                 </label>
                                 `
@@ -3533,8 +3536,10 @@ class EiksyShell {
                                     ? `<label><span>Private key path</span><input name="privateKeyPath" value="${escapeHtml(this.sessionForm.privateKeyPath)}" placeholder="~/.ssh/id_ed25519" required /></label>
                                        <label><span>Key passphrase</span><input name="keyPassphrase" type="password" value="${escapeHtml(this.sessionForm.hasSavedKeyPassphrase && !this.sessionForm.keyPassphrase ? MASKED_SECRET_VALUE : this.sessionForm.keyPassphrase)}" placeholder="Optional" /></label>
                                        ${isEditing && this.sessionForm.hasSavedKeyPassphrase ? '<div class="section-copy">Leave the key passphrase blank to keep the saved encrypted passphrase.</div>' : ""}`
-                                    : `<label><span>Password</span><input name="password" type="password" value="${escapeHtml(this.sessionForm.hasSavedPassword && !this.sessionForm.password ? MASKED_SECRET_VALUE : this.sessionForm.password)}" /></label>
-                                       ${isEditing && this.sessionForm.hasSavedPassword ? '<div class="section-copy">Leave the password blank to keep the saved encrypted password.</div>' : ""}`
+                                    : this.sessionForm.authMethod === "kerberos"
+                                      ? '<div class="section-copy">Uses the current Windows logon credentials or the active Linux Kerberos ticket cache. No password is stored in this profile.</div>'
+                                      : `<label><span>Password</span><input name="password" type="password" value="${escapeHtml(this.sessionForm.hasSavedPassword && !this.sessionForm.password ? MASKED_SECRET_VALUE : this.sessionForm.password)}" /></label>
+                                         ${isEditing && this.sessionForm.hasSavedPassword ? '<div class="section-copy">Leave the password blank to keep the saved encrypted password.</div>' : ""}`
                                 }
                             </div>
                             <div class="modal-tab-panel ${this.sessionModalTab === "other" ? "active" : ""}">
@@ -3915,8 +3920,8 @@ class EiksyShell {
       'select[name="authMethod"]',
     )?.value;
     this.sessionForm.authMethod =
-      authMethodValue === "key"
-        ? "key"
+      authMethodValue === "key" || authMethodValue === "kerberos"
+        ? authMethodValue
         : authMethodValue === "password"
           ? "password"
           : this.sessionForm.authMethod;

@@ -7,20 +7,29 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bodgit/sshkrb5"
+
 	xssh "golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
 
-func BuildAuthMethods(credential string, options map[string]string) ([]xssh.AuthMethod, error) {
+func BuildAuthMethods(credential string, options map[string]string, target string) ([]xssh.AuthMethod, func(), error) {
 	authMethods := []xssh.AuthMethod{}
+	cleanup := func() {}
 	authMethod := strings.ToLower(strings.TrimSpace(optionValue(options, "auth_method")))
 	switch authMethod {
 	case "key":
 		privateKeyAuth, err := authMethodFromPrivateKey(credential, options)
 		if err != nil {
-			return nil, err
+			return nil, cleanup, err
 		}
 		authMethods = append(authMethods, privateKeyAuth)
+	case "kerberos":
+		if strings.TrimSpace(target) == "" { return nil, cleanup, fmt.Errorf("Kerberos authentication requires a target hostname") }
+		client, err := sshkrb5.NewClient()
+		if err != nil { return nil, cleanup, fmt.Errorf("initialize Kerberos credentials: %w", err) }
+		authMethods = append(authMethods, xssh.GSSAPIWithMICAuthMethod(client, target))
+		cleanup = func() { _ = client.Close() }
 	default:
 		if strings.TrimSpace(credential) != "" {
 			authMethods = append(authMethods, xssh.Password(credential))
@@ -28,15 +37,15 @@ func BuildAuthMethods(credential string, options map[string]string) ([]xssh.Auth
 		if shouldUseAgent(options) {
 			agentAuth, err := authMethodFromAgent(options)
 			if err != nil {
-				return nil, err
+				return nil, cleanup, err
 			}
 			authMethods = append(authMethods, agentAuth)
 		}
 	}
 	if len(authMethods) == 0 {
-		return nil, fmt.Errorf("no ssh auth method configured; provide a password or configure an ssh key")
+		return nil, cleanup, fmt.Errorf("no ssh auth method configured; provide a password, configure an ssh key, or select Kerberos")
 	}
-	return authMethods, nil
+	return authMethods, cleanup, nil
 }
 
 func shouldUseAgent(options map[string]string) bool {

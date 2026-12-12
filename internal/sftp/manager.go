@@ -49,10 +49,11 @@ func (m *Manager) Connect(ctx context.Context, tabID, host string, port int, use
 	if err != nil {
 		return err
 	}
-	config, err := buildClientConfig(user, password, options, hostKey)
+	config, cleanupAuth, err := buildClientConfig(user, password, options, host, hostKey)
 	if err != nil {
 		return err
 	}
+	defer cleanupAuth()
 	address := net.JoinHostPort(host, strconv.Itoa(port))
 	netConn, err := dialTarget(ctx, address, config, options)
 	if err != nil {
@@ -342,12 +343,12 @@ func hostKeyCallback() (xssh.HostKeyCallback, error) {
 	return callback, nil
 }
 
-func buildClientConfig(user, password string, options map[string]string, hostKeyCallback xssh.HostKeyCallback) (*xssh.ClientConfig, error) {
-	authMethods, err := sshauth.BuildAuthMethods(password, options)
+func buildClientConfig(user, password string, options map[string]string, target string, hostKeyCallback xssh.HostKeyCallback) (*xssh.ClientConfig, func(), error) {
+	authMethods, cleanup, err := sshauth.BuildAuthMethods(password, options, target)
 	if err != nil {
-		return nil, err
+		return nil, func() {}, err
 	}
-	return &xssh.ClientConfig{User: user, Auth: authMethods, HostKeyCallback: hostKeyCallback}, nil
+	return &xssh.ClientConfig{User: user, Auth: authMethods, HostKeyCallback: hostKeyCallback}, cleanup, nil
 }
 
 func dialTarget(ctx context.Context, address string, config *xssh.ClientConfig, options map[string]string) (net.Conn, error) {
@@ -368,23 +369,44 @@ func dialTarget(ctx context.Context, address string, config *xssh.ClientConfig, 
 	closeClients := func() {
 		for i := len(clients)-1; i >= 0; i-- { _ = clients[i].Close() }
 	}
-	firstCfg := cloneClientConfig(config)
-	firstCfg.User = jumps[0].User
+	firstCfg, cleanupFirst, err := buildProxyJumpConfig(config, options, jumps[0])
+	if err != nil { return nil, err }
 	client, err := xssh.Dial("tcp", jumps[0].Address, firstCfg)
+	cleanupFirst()
 	if err != nil { return nil, fmt.Errorf("dial proxy jump %s: %w", jumps[0].Address, err) }
 	clients = append(clients, client)
 	for _, jump := range jumps[1:] {
 		conn, err := clients[len(clients)-1].Dial("tcp", jump.Address)
 		if err != nil { closeClients(); return nil, fmt.Errorf("connect proxy jump %s: %w", jump.Address, err) }
-		jumpCfg := cloneClientConfig(config)
-		jumpCfg.User = jump.User
+		jumpCfg, cleanupJump, err := buildProxyJumpConfig(config, options, jump)
+		if err != nil { _ = conn.Close(); closeClients(); return nil, err }
 		sshConn, chans, reqs, err := xssh.NewClientConn(conn, jump.Address, jumpCfg)
+		cleanupJump()
 		if err != nil { _ = conn.Close(); closeClients(); return nil, fmt.Errorf("authenticate proxy jump %s: %w", jump.Address, err) }
 		clients = append(clients, xssh.NewClient(sshConn, chans, reqs))
 	}
 	netConn, err := clients[len(clients)-1].Dial("tcp", address)
 	if err != nil { closeClients(); return nil, fmt.Errorf("dial target via proxy jump: %w", err) }
 	return &proxyConn{Conn: netConn, jumpClients: clients}, nil
+}
+
+
+func buildProxyJumpConfig(config *xssh.ClientConfig, options map[string]string, jump proxyJump) (*xssh.ClientConfig, func(), error) {
+	jumpConfig := cloneClientConfig(config)
+	jumpConfig.User = jump.User
+	if !strings.EqualFold(strings.TrimSpace(optionValue(options, "auth_method")), "kerberos") {
+		return jumpConfig, func() {}, nil
+	}
+	target, _, err := net.SplitHostPort(jump.Address)
+	if err != nil {
+		target = jump.Address
+	}
+	authMethods, cleanup, err := sshauth.BuildAuthMethods("", options, target)
+	if err != nil {
+		return nil, func() {}, fmt.Errorf("initialize Kerberos authentication for proxy jump %s: %w", target, err)
+	}
+	jumpConfig.Auth = authMethods
+	return jumpConfig, cleanup, nil
 }
 
 type proxyJump struct {

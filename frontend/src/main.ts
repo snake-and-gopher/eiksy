@@ -27,7 +27,6 @@ import {
   LaunchSession,
   ListSFTPFiles,
   NavigateSFTP,
-  ImportSSHConfig,
   ReadSFTPFile,
   ListCloudModels,
   SaveCloudProvider,
@@ -88,7 +87,7 @@ type SessionFormState = {
   username: string;
   password: string;
   keyPassphrase: string;
-  authMethod: "password" | "key";
+  authMethod: "password" | "key" | "kerberos";
   privateKeyPath: string;
   protocolId: string;
   tags: string[];
@@ -126,8 +125,7 @@ type TerminalState = {
 
 type Theme = "dark" | "light" | "green";
 type TerminalTheme = "black-on-white" | "gray-on-black" | "green-on-black";
-type SettingsTab =
-  "ai" | "commandpolicy" | "sshconfig" | "portforward" | "theme" | "about";
+type SettingsTab = "ai" | "commandpolicy" | "portforward" | "theme" | "about";
 type SessionModalTab = "host" | "auth" | "network" | "other";
 type SessionInnerTab = "console" | "sftp" | "agent";
 type VaultAuthMethod = "token" | "oidc" | "oidc-sec" | "domain";
@@ -282,7 +280,6 @@ class EiksyShell {
     editorError: "",
     selectedFiles: [],
   };
-  private sshConfigDraft = "";
   private theme: Theme;
   private terminalTheme: TerminalTheme;
   private sessionContextMenu: SessionContextMenuState = {
@@ -352,6 +349,7 @@ class EiksyShell {
   private runtimeLogEntries: RuntimeLogEntry[] = [];
   private runtimeLogWindowOpen = false;
   private runtimeDiagnosticsEnabled = false;
+  private activeWorkspace: "sessions" | "ai" = "sessions";
 
   constructor() {
     const saved = localStorage.getItem(THEME_KEY);
@@ -769,48 +767,15 @@ class EiksyShell {
 
     root.innerHTML = `
             <div class="shell-root">
-                <div class="shell ${this.sidebarCollapsed ? "sidebar-collapsed" : ""} ${this.assistantCollapsed ? "assistant-collapsed" : ""}">
+                <div class="shell ${this.sidebarCollapsed ? "sidebar-collapsed" : ""}">
                     ${this.renderSidebarPanel()}
 
                     <main class="panel workspace-panel">
                         <div class="runtime-log-toolbar"><button class="action-button secondary" type="button" data-toggle-runtime-collection>${this.runtimeDiagnosticsEnabled ? "Diagnostics: ON" : "Diagnostics: OFF"}</button><button class="action-button secondary" type="button" data-toggle-runtime-log ${this.runtimeLogEntries.length === 0 ? "disabled" : ""}>Open log <span class="runtime-log-count">${this.runtimeLogEntries.length}</span></button></div>
                         <div class="tab-bar">${this.renderTabs()}</div>
                         ${this.errorMessage ? `<div class="error-banner">${escapeHtml(this.errorMessage)}</div>` : ""}
-                        ${
-                          this.activeTab()
-                            ? `
-                        <div class="session-inner-tabs">
-                            ${this.renderSessionInnerTabs()}
-                        </div>
-                        `
-                            : ""
-                        }
-                        ${this.activeTab() ? `
-                        <div class="terminal-shell ${this.sessionInnerTab === "console" ? "" : "hidden"}">
-                            <div id="terminal-host" class="terminal-container"></div>
-                        </div>
-                        <div class="sftp-workspace ${this.sessionInnerTab === "sftp" ? "" : "hidden"}">
-                            <div class="sftp-workspace-header">
-                                <div class="section-actions">
-                                    ${this.renderSFTPActions()}
-                                </div>
-                            </div>
-                            ${this.renderSFTPBrowser()}
-                        </div>
-                        <div class="agent-workspace ${this.sessionInnerTab === "agent" ? "" : "hidden"}">
-                            ${this.renderAgentWorkspace()}
-                        </div>
-                    ` : `
-                        <div class="empty-workspace">
-                            <div class="empty-workspace-card">
-                                <div class="empty-workspace-title">No active session</div>
-                                <div class="empty-workspace-message">Select a saved session from the sidebar to open a terminal.</div>
-                            </div>
-                        </div>
-                    `}
+                        ${this.activeWorkspace === "ai" ? this.renderAssistantPanel() : this.renderSessionWorkspace()}
                     </main>
-
-                    ${this.renderAssistantPanel()}
                 </div>
             </div>
             ${this.renderSessionContextMenu()}
@@ -976,6 +941,17 @@ class EiksyShell {
       });
 
     root
+      ?.querySelectorAll<HTMLButtonElement>("[data-workspace]")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          const workspace = button.dataset.workspace;
+          if (workspace !== "sessions" && workspace !== "ai") return;
+          this.activeWorkspace = workspace;
+          this.render();
+          if (workspace === "ai") void this.loadCloudModels(false);
+        });
+      });
+    root
       ?.querySelectorAll<HTMLButtonElement>("[data-open-settings-tab]")
       .forEach((button) => {
         button.addEventListener("click", () => {
@@ -1135,10 +1111,9 @@ class EiksyShell {
       ?.querySelector<HTMLSelectElement>('select[name="authMethod"]')
       ?.addEventListener("change", (event) => {
         this.syncSessionFormFromDOM();
+        const value = (event.currentTarget as HTMLSelectElement).value;
         this.sessionForm.authMethod =
-          (event.currentTarget as HTMLSelectElement).value === "key"
-            ? "key"
-            : "password";
+          value === "key" || value === "kerberos" ? value : "password";
         this.render();
       });
 
@@ -1169,28 +1144,6 @@ class EiksyShell {
       });
 
     root
-      ?.querySelector<HTMLTextAreaElement>("[data-ssh-config-import]")
-      ?.addEventListener("input", (event) => {
-        this.sshConfigDraft = (
-          event.currentTarget as HTMLTextAreaElement
-        ).value;
-      });
-
-    root
-      ?.querySelector<HTMLButtonElement>("[data-import-ssh-config]")
-      ?.addEventListener("click", async () => {
-        try {
-          await ImportSSHConfig(this.sshConfigDraft);
-          this.sshConfigDraft = "";
-          await this.refresh("");
-        } catch (error) {
-          this.setErrorMessage(
-            formatError("Unable to import SSH config", error),
-          );
-          this.render();
-        }
-      });
-
     root
       ?.querySelectorAll<HTMLButtonElement>("[data-tab-id]")
       .forEach((button) => {
@@ -1200,6 +1153,7 @@ class EiksyShell {
             return;
           }
           this.activeTabId = tabID;
+          this.activeWorkspace = "sessions";
           const activeTab = this.activeTab();
           this.sessionInnerTab = activeTab
             ? this.restoreSessionInnerTab(activeTab)
@@ -1936,9 +1890,10 @@ class EiksyShell {
         const formData = new FormData(form);
         this.commitSessionTagDraft();
         const protocolId = String(formData.get("protocolId") ?? "ssh");
+        const authMethodValue = String(formData.get("authMethod") ?? "password");
         const authMethod =
-          String(formData.get("authMethod") ?? "password") === "key"
-            ? "key"
+          authMethodValue === "key" || authMethodValue === "kerberos"
+            ? authMethodValue
             : "password";
         const privateKeyPath = String(formData.get("privateKeyPath") ?? "");
         const host = String(formData.get("host") ?? "").trim();
@@ -2115,6 +2070,7 @@ class EiksyShell {
     if (!profile) {
       return;
     }
+    this.activeWorkspace = "sessions";
     try {
       const tab = await LaunchSession(profileID);
       this.activeTabId = tab.id;
@@ -2527,63 +2483,44 @@ class EiksyShell {
   }
 
   private renderSidebarPanel(): string {
-    if (this.sidebarCollapsed) {
-      return `
-                <aside class="panel sidebar-panel collapsed">
-                    <div class="panel-header panel-header-collapsed">
-                        <button class="icon-button panel-toggle-button collapsed-panel-toggle" data-toggle-sidebar-panel title="Expand sessions panel" aria-label="Expand sessions panel">
-                            <span>▶</span>
-                            <span class="collapsed-panel-label">Sessions</span>
-                        </button>
-                    </div>
-                </aside>
-            `;
-    }
-
     return `
-            <aside class="panel sidebar-panel">
-                <div class="panel-header">
+            <aside class="panel sidebar-panel ${this.sidebarCollapsed ? "collapsed" : ""}">
+                <div class="panel-header sidebar-brand">
                     <div>
                         <div class="eyebrow">Workspace</div>
                         <h1>Eiksy</h1>
                     </div>
                     <div class="panel-header-actions">
                         <div class="sidebar-actions-menu-wrap">
-                            <button class="icon-button" data-toggle-sidebar-actions-menu title="Session manager menu" aria-label="Session manager menu" aria-haspopup="true" aria-expanded="${this.showSidebarActionsMenu ? "true" : "false"}" aria-controls="${this.sidebarActionsMenuID}">☰</button>
-                            ${
-                              this.showSidebarActionsMenu
-                                ? `
+                            <button class="icon-button" data-toggle-sidebar-actions-menu title="Workspace menu" aria-label="Workspace menu" aria-haspopup="true" aria-expanded="${this.showSidebarActionsMenu ? "true" : "false"}" aria-controls="${this.sidebarActionsMenuID}">☰</button>
+                            ${this.showSidebarActionsMenu ? `
                                 <div class="sidebar-actions-menu-overlay" data-sidebar-actions-menu-overlay></div>
                                 <div class="sidebar-actions-menu" id="${this.sidebarActionsMenuID}" data-sidebar-actions-menu role="menu">
-                                    <button class="sidebar-actions-menu-item" data-open-session-modal role="menuitem"><span class="sidebar-actions-menu-icon">+</span><span>New session</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="ai" role="menuitem"><span class="sidebar-actions-menu-icon">🤖</span><span>AI settings</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="commandpolicy" role="menuitem"><span class="sidebar-actions-menu-icon">🛡️</span><span>Command Policy</span></button>
-                                    <button class="sidebar-actions-menu-item" data-open-settings-tab="sshconfig" role="menuitem"><span class="sidebar-actions-menu-icon">📥</span><span>SSH Config import</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="portforward" role="menuitem"><span class="sidebar-actions-menu-icon">🔀</span><span>Port forwarding</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="theme" role="menuitem"><span class="sidebar-actions-menu-icon">🎨</span><span>Theme</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="about" role="menuitem"><span class="sidebar-actions-menu-icon">ℹ️</span><span>About</span></button>
                                 </div>
-                            `
-                                : ""
-                            }
+                            ` : ""}
                         </div>
-                        <button class="icon-button panel-toggle-button" data-toggle-sidebar-panel title="Collapse sessions panel" aria-label="Collapse sessions panel">◀</button>
                     </div>
                 </div>
-                <div class="sidebar-body">
+                <nav class="workspace-nav" aria-label="Main navigation">
+                    <button type="button" class="workspace-nav-item ${this.activeWorkspace === "sessions" ? "active" : ""}" data-workspace="sessions"><span aria-hidden="true">▣</span><span>Sessions</span></button>
+                    <button type="button" class="workspace-nav-item ${this.activeWorkspace === "ai" ? "active" : ""}" data-workspace="ai"><span aria-hidden="true">✦</span><span>AI</span></button>
+                </nav>
+                <div class="sidebar-body ${this.activeWorkspace === "sessions" ? "" : "hidden"}">
                     <section class="section sidebar-section sessions-section">
                         <div class="section-heading">
-                            <span class="section-title">Sessions</span>
+                            <span class="section-title">Saved sessions</span>
+                            <button class="icon-button" type="button" data-open-session-modal title="New session" aria-label="New session">+</button>
                         </div>
                         <div class="section-copy">Double-click a session to open it. Right-click to manage.</div>
-                        <div class="session-list">
-                            ${this.renderSessionProfiles()}
-                        </div>
+                        <div class="session-list">${this.renderSessionProfiles()}</div>
                     </section>
                     <section class="section sidebar-section session-tags-filter-section">
-                        <div class="section-heading">
-                            <span class="section-title">Tags</span>
-                        </div>
+                        <div class="section-heading"><span class="section-title">Tags</span></div>
                         ${this.renderSessionTagFilters()}
                     </section>
                 </div>
@@ -2591,51 +2528,50 @@ class EiksyShell {
         `;
   }
 
-  private renderAssistantPanel(): string {
-    if (this.assistantCollapsed) {
-      return `
-                <aside class="panel assistant-panel collapsed">
-                    <div class="panel-header panel-header-collapsed">
-                        <button class="icon-button panel-toggle-button collapsed-panel-toggle" data-toggle-assistant-panel title="Expand assistant panel" aria-label="Expand assistant panel">
-                            <span>◀</span>
-                            <span class="collapsed-panel-label">Assistant</span>
-                        </button>
-                    </div>
-                </aside>
-            `;
-    }
-
+  private renderSessionWorkspace(): string {
+    const activeTab = this.activeTab();
     return `
-            <aside class="panel assistant-panel">
-                <div class="panel-header">
-                    <div>
-                        <div class="eyebrow">Assistant</div>
-                        <h2>AI</h2>
-                    </div>
-                    <div class="panel-header-actions">
-                        ${this.hasConfiguredProvider() ? `<button class="icon-button" data-clear-chat title="Clear chat">🗑</button>` : ""}
-                        <button class="icon-button panel-toggle-button" data-toggle-assistant-panel title="Collapse assistant panel" aria-label="Collapse assistant panel">▶</button>
-                    </div>
+        ${activeTab ? `
+            <div class="session-inner-tabs">${this.renderSessionInnerTabs()}</div>
+            <div class="terminal-shell ${this.sessionInnerTab === "console" ? "" : "hidden"}"><div id="terminal-host" class="terminal-container"></div></div>
+            <div class="sftp-workspace ${this.sessionInnerTab === "sftp" ? "" : "hidden"}">
+                <div class="sftp-workspace-header"><div class="section-actions">${this.renderSFTPActions()}</div></div>
+                ${this.renderSFTPBrowser()}
+            </div>
+            <div class="agent-workspace ${this.sessionInnerTab === "agent" ? "" : "hidden"}">${this.renderAgentWorkspace()}</div>
+        ` : `
+            <div class="empty-workspace">
+                <div class="empty-workspace-card">
+                    <div class="empty-workspace-title">No active session</div>
+                    <div class="empty-workspace-message">Open a saved session from the Sessions menu to start working.</div>
                 </div>
-                <section class="section chat-section">
-                    <div class="section-title">Assistant</div>
-                    <div class="chat-messages" id="chat-messages">
-                        ${this.renderMessages()}
-                    </div>
-                </section>
-                ${
-                  this.hasConfiguredProvider()
-                    ? `
+            </div>
+        `}
+    `;
+  }
+
+  private renderAssistantPanel(): string {
+    return `
+        <section class="ai-workspace">
+            <header class="ai-workspace-header">
+                <div><div class="eyebrow">Workspace</div><h2>AI assistant</h2></div>
+                <div class="panel-header-actions">
+                    ${this.hasConfiguredProvider() ? `<button class="icon-button" data-clear-chat title="Clear chat" aria-label="Clear chat">🗑</button>` : ""}
+                    <button class="action-button secondary" type="button" data-open-settings-tab="ai">AI settings</button>
+                </div>
+            </header>
+            <section class="ai-workspace-chat">
+                <div class="chat-messages" id="chat-messages">${this.renderMessages()}</div>
+            </section>
+            ${this.hasConfiguredProvider() ? `
                 <form class="chat-input-form" data-chat-form>
                     ${this.aiStatus === "thinking" ? '<div class="ai-status-indicator">⏳ Thinking…</div>' : ""}
                     <textarea class="chat-textarea" name="message" placeholder="Ask the assistant… (Ctrl+Enter to send)" aria-label="Assistant message" rows="3">${escapeHtml(this.chatDraftMessage)}</textarea>
                     <button class="action-button" type="submit" ${this.aiStatus === "thinking" ? "disabled" : ""}>Send</button>
                 </form>
-                `
-                    : ""
-                }
-            </aside>
-        `;
+            ` : `<div class="ai-workspace-empty">Configure an AI provider to start a conversation.</div>`}
+        </section>
+    `;
   }
 
   private renderSessionProfiles(): string {
@@ -3396,7 +3332,6 @@ class EiksyShell {
     const titleByTab: Record<SettingsTab, string> = {
       ai: "AI settings",
       commandpolicy: "Command Policy",
-      sshconfig: "SSH Config import",
       portforward: "Port forwarding",
       theme: "Theme",
       about: "About",
@@ -3411,14 +3346,6 @@ class EiksyShell {
                 ${this.renderProviderSetup()}
             `,
       commandpolicy: this.renderCommandPolicyPanel(),
-      sshconfig: `
-                <div class="section-title">Import SSH Config</div>
-                <div class="import-box">
-                    <label class="import-label" for="ssh-config-import">Paste SSH config block</label>
-                    <textarea id="ssh-config-import" data-ssh-config-import placeholder="Host prod&#10;  HostName prod.internal&#10;  User ops&#10;  ProxyJump bastion">${escapeHtml(this.sshConfigDraft)}</textarea>
-                    <button class="action-button secondary" data-import-ssh-config>Import</button>
-                </div>
-            `,
       portforward: `
                 <div class="section-title">Port forwarding rules</div>
                 ${this.renderPortForwardRules()}
@@ -3526,9 +3453,11 @@ class EiksyShell {
   private sessionFormFromProfile(profile: sessions.Profile): SessionFormState {
     const options = profile.options ?? {};
     const authMethod =
-      options.auth_method === "key" && this.supportsKeyAuth(profile.protocolId)
-        ? "key"
-        : "password";
+      options.auth_method === "kerberos"
+        ? "kerberos"
+        : options.auth_method === "key" && this.supportsKeyAuth(profile.protocolId)
+          ? "key"
+          : "password";
     return {
       name: profile.name || profile.host || "",
       host: profile.host || "",
@@ -3596,6 +3525,7 @@ class EiksyShell {
                                     <select name="authMethod">
                                         <option value="password" ${this.sessionForm.authMethod === "password" ? "selected" : ""}>Password</option>
                                         <option value="key" ${this.sessionForm.authMethod === "key" ? "selected" : ""}>SSH key</option>
+                                        <option value="kerberos" ${this.sessionForm.authMethod === "kerberos" ? "selected" : ""}>Kerberos (current OS session)</option>
                                     </select>
                                 </label>
                                 `
@@ -3607,8 +3537,10 @@ class EiksyShell {
                                     ? `<label><span>Private key path</span><input name="privateKeyPath" value="${escapeHtml(this.sessionForm.privateKeyPath)}" placeholder="~/.ssh/id_ed25519" required /></label>
                                        <label><span>Key passphrase</span><input name="keyPassphrase" type="password" value="${escapeHtml(this.sessionForm.hasSavedKeyPassphrase && !this.sessionForm.keyPassphrase ? MASKED_SECRET_VALUE : this.sessionForm.keyPassphrase)}" placeholder="Optional" /></label>
                                        ${isEditing && this.sessionForm.hasSavedKeyPassphrase ? '<div class="section-copy">Leave the key passphrase blank to keep the saved encrypted passphrase.</div>' : ""}`
-                                    : `<label><span>Password</span><input name="password" type="password" value="${escapeHtml(this.sessionForm.hasSavedPassword && !this.sessionForm.password ? MASKED_SECRET_VALUE : this.sessionForm.password)}" /></label>
-                                       ${isEditing && this.sessionForm.hasSavedPassword ? '<div class="section-copy">Leave the password blank to keep the saved encrypted password.</div>' : ""}`
+                                    : this.sessionForm.authMethod === "kerberos"
+                                      ? '<div class="section-copy">Uses the current Windows logon credentials or the active Linux Kerberos ticket cache. No password is stored in this profile.</div>'
+                                      : `<label><span>Password</span><input name="password" type="password" value="${escapeHtml(this.sessionForm.hasSavedPassword && !this.sessionForm.password ? MASKED_SECRET_VALUE : this.sessionForm.password)}" /></label>
+                                         ${isEditing && this.sessionForm.hasSavedPassword ? '<div class="section-copy">Leave the password blank to keep the saved encrypted password.</div>' : ""}`
                                 }
                             </div>
                             <div class="modal-tab-panel ${this.sessionModalTab === "other" ? "active" : ""}">
@@ -3989,8 +3921,8 @@ class EiksyShell {
       'select[name="authMethod"]',
     )?.value;
     this.sessionForm.authMethod =
-      authMethodValue === "key"
-        ? "key"
+      authMethodValue === "key" || authMethodValue === "kerberos"
+        ? authMethodValue
         : authMethodValue === "password"
           ? "password"
           : this.sessionForm.authMethod;

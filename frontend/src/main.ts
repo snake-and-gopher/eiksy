@@ -349,6 +349,7 @@ class EiksyShell {
   private runtimeLogEntries: RuntimeLogEntry[] = [];
   private runtimeLogWindowOpen = false;
   private runtimeDiagnosticsEnabled = false;
+  private activeWorkspace: "sessions" | "ai" = "sessions";
 
   constructor() {
     const saved = localStorage.getItem(THEME_KEY);
@@ -766,48 +767,15 @@ class EiksyShell {
 
     root.innerHTML = `
             <div class="shell-root">
-                <div class="shell ${this.sidebarCollapsed ? "sidebar-collapsed" : ""} ${this.assistantCollapsed ? "assistant-collapsed" : ""}">
+                <div class="shell ${this.sidebarCollapsed ? "sidebar-collapsed" : ""}">
                     ${this.renderSidebarPanel()}
 
                     <main class="panel workspace-panel">
                         <div class="runtime-log-toolbar"><button class="action-button secondary" type="button" data-toggle-runtime-collection>${this.runtimeDiagnosticsEnabled ? "Diagnostics: ON" : "Diagnostics: OFF"}</button><button class="action-button secondary" type="button" data-toggle-runtime-log ${this.runtimeLogEntries.length === 0 ? "disabled" : ""}>Open log <span class="runtime-log-count">${this.runtimeLogEntries.length}</span></button></div>
                         <div class="tab-bar">${this.renderTabs()}</div>
                         ${this.errorMessage ? `<div class="error-banner">${escapeHtml(this.errorMessage)}</div>` : ""}
-                        ${
-                          this.activeTab()
-                            ? `
-                        <div class="session-inner-tabs">
-                            ${this.renderSessionInnerTabs()}
-                        </div>
-                        `
-                            : ""
-                        }
-                        ${this.activeTab() ? `
-                        <div class="terminal-shell ${this.sessionInnerTab === "console" ? "" : "hidden"}">
-                            <div id="terminal-host" class="terminal-container"></div>
-                        </div>
-                        <div class="sftp-workspace ${this.sessionInnerTab === "sftp" ? "" : "hidden"}">
-                            <div class="sftp-workspace-header">
-                                <div class="section-actions">
-                                    ${this.renderSFTPActions()}
-                                </div>
-                            </div>
-                            ${this.renderSFTPBrowser()}
-                        </div>
-                        <div class="agent-workspace ${this.sessionInnerTab === "agent" ? "" : "hidden"}">
-                            ${this.renderAgentWorkspace()}
-                        </div>
-                    ` : `
-                        <div class="empty-workspace">
-                            <div class="empty-workspace-card">
-                                <div class="empty-workspace-title">No active session</div>
-                                <div class="empty-workspace-message">Select a saved session from the sidebar to open a terminal.</div>
-                            </div>
-                        </div>
-                    `}
+                        ${this.activeWorkspace === "ai" ? this.renderAssistantPanel() : this.renderSessionWorkspace()}
                     </main>
-
-                    ${this.renderAssistantPanel()}
                 </div>
             </div>
             ${this.renderSessionContextMenu()}
@@ -972,6 +940,17 @@ class EiksyShell {
         this.openSessionModalForCreate();
       });
 
+    root
+      ?.querySelectorAll<HTMLButtonElement>("[data-workspace]")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          const workspace = button.dataset.workspace;
+          if (workspace !== "sessions" && workspace !== "ai") return;
+          this.activeWorkspace = workspace;
+          this.render();
+          if (workspace === "ai") void this.loadCloudModels(false);
+        });
+      });
     root
       ?.querySelectorAll<HTMLButtonElement>("[data-open-settings-tab]")
       .forEach((button) => {
@@ -2504,30 +2483,16 @@ class EiksyShell {
   private renderSidebarPanel(): string {
     if (this.sidebarCollapsed) {
       return `
-                <aside class="panel sidebar-panel collapsed">
-                    <div class="panel-header panel-header-collapsed">
-                        <button class="icon-button panel-toggle-button collapsed-panel-toggle" data-toggle-sidebar-panel title="Expand sessions panel" aria-label="Expand sessions panel">
-                            <span>▶</span>
-                            <span class="collapsed-panel-label">Sessions</span>
-                        </button>
-                    </div>
-                </aside>
-            `;
-    }
-
-    return `
-            <aside class="panel sidebar-panel">
-                <div class="panel-header">
+            <aside class="panel sidebar-panel ${this.sidebarCollapsed ? "collapsed" : ""}">
+                <div class="panel-header sidebar-brand">
                     <div>
                         <div class="eyebrow">Workspace</div>
                         <h1>Eiksy</h1>
                     </div>
                     <div class="panel-header-actions">
                         <div class="sidebar-actions-menu-wrap">
-                            <button class="icon-button" data-toggle-sidebar-actions-menu title="Session manager menu" aria-label="Session manager menu" aria-haspopup="true" aria-expanded="${this.showSidebarActionsMenu ? "true" : "false"}" aria-controls="${this.sidebarActionsMenuID}">☰</button>
-                            ${
-                              this.showSidebarActionsMenu
-                                ? `
+                            <button class="icon-button" data-toggle-sidebar-actions-menu title="Workspace menu" aria-label="Workspace menu" aria-haspopup="true" aria-expanded="${this.showSidebarActionsMenu ? "true" : "false"}" aria-controls="${this.sidebarActionsMenuID}">☰</button>
+                            ${this.showSidebarActionsMenu ? `
                                 <div class="sidebar-actions-menu-overlay" data-sidebar-actions-menu-overlay></div>
                                 <div class="sidebar-actions-menu" id="${this.sidebarActionsMenuID}" data-sidebar-actions-menu role="menu">
                                     <button class="sidebar-actions-menu-item" data-open-session-modal role="menuitem"><span class="sidebar-actions-menu-icon">+</span><span>New session</span></button>
@@ -2537,27 +2502,25 @@ class EiksyShell {
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="theme" role="menuitem"><span class="sidebar-actions-menu-icon">🎨</span><span>Theme</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="about" role="menuitem"><span class="sidebar-actions-menu-icon">ℹ️</span><span>About</span></button>
                                 </div>
-                            `
-                                : ""
-                            }
+                            ` : ""}
                         </div>
-                        <button class="icon-button panel-toggle-button" data-toggle-sidebar-panel title="Collapse sessions panel" aria-label="Collapse sessions panel">◀</button>
                     </div>
                 </div>
-                <div class="sidebar-body">
+                <nav class="workspace-nav" aria-label="Main navigation">
+                    <button type="button" class="workspace-nav-item ${this.activeWorkspace === "sessions" ? "active" : ""}" data-workspace="sessions"><span aria-hidden="true">▣</span><span>Sessions</span></button>
+                    <button type="button" class="workspace-nav-item ${this.activeWorkspace === "ai" ? "active" : ""}" data-workspace="ai"><span aria-hidden="true">✦</span><span>AI</span></button>
+                </nav>
+                <div class="sidebar-body ${this.activeWorkspace === "sessions" ? "" : "hidden"}">
                     <section class="section sidebar-section sessions-section">
                         <div class="section-heading">
-                            <span class="section-title">Sessions</span>
+                            <span class="section-title">Saved sessions</span>
+                            <button class="icon-button" type="button" data-open-session-modal title="New session" aria-label="New session">+</button>
                         </div>
                         <div class="section-copy">Double-click a session to open it. Right-click to manage.</div>
-                        <div class="session-list">
-                            ${this.renderSessionProfiles()}
-                        </div>
+                        <div class="session-list">${this.renderSessionProfiles()}</div>
                     </section>
                     <section class="section sidebar-section session-tags-filter-section">
-                        <div class="section-heading">
-                            <span class="section-title">Tags</span>
-                        </div>
+                        <div class="section-heading"><span class="section-title">Tags</span></div>
                         ${this.renderSessionTagFilters()}
                     </section>
                 </div>
@@ -2565,51 +2528,50 @@ class EiksyShell {
         `;
   }
 
-  private renderAssistantPanel(): string {
-    if (this.assistantCollapsed) {
-      return `
-                <aside class="panel assistant-panel collapsed">
-                    <div class="panel-header panel-header-collapsed">
-                        <button class="icon-button panel-toggle-button collapsed-panel-toggle" data-toggle-assistant-panel title="Expand assistant panel" aria-label="Expand assistant panel">
-                            <span>◀</span>
-                            <span class="collapsed-panel-label">Assistant</span>
-                        </button>
-                    </div>
-                </aside>
-            `;
-    }
-
+  private renderSessionWorkspace(): string {
+    const activeTab = this.activeTab();
     return `
-            <aside class="panel assistant-panel">
-                <div class="panel-header">
-                    <div>
-                        <div class="eyebrow">Assistant</div>
-                        <h2>AI</h2>
-                    </div>
-                    <div class="panel-header-actions">
-                        ${this.hasConfiguredProvider() ? `<button class="icon-button" data-clear-chat title="Clear chat">🗑</button>` : ""}
-                        <button class="icon-button panel-toggle-button" data-toggle-assistant-panel title="Collapse assistant panel" aria-label="Collapse assistant panel">▶</button>
-                    </div>
+        ${activeTab ? `
+            <div class="session-inner-tabs">${this.renderSessionInnerTabs()}</div>
+            <div class="terminal-shell ${this.sessionInnerTab === "console" ? "" : "hidden"}"><div id="terminal-host" class="terminal-container"></div></div>
+            <div class="sftp-workspace ${this.sessionInnerTab === "sftp" ? "" : "hidden"}">
+                <div class="sftp-workspace-header"><div class="section-actions">${this.renderSFTPActions()}</div></div>
+                ${this.renderSFTPBrowser()}
+            </div>
+            <div class="agent-workspace ${this.sessionInnerTab === "agent" ? "" : "hidden"}">${this.renderAgentWorkspace()}</div>
+        ` : `
+            <div class="empty-workspace">
+                <div class="empty-workspace-card">
+                    <div class="empty-workspace-title">No active session</div>
+                    <div class="empty-workspace-message">Open a saved session from the Sessions menu to start working.</div>
                 </div>
-                <section class="section chat-section">
-                    <div class="section-title">Assistant</div>
-                    <div class="chat-messages" id="chat-messages">
-                        ${this.renderMessages()}
-                    </div>
-                </section>
-                ${
-                  this.hasConfiguredProvider()
-                    ? `
+            </div>
+        `}
+    `;
+  }
+
+  private renderAssistantPanel(): string {
+    return `
+        <section class="ai-workspace">
+            <header class="ai-workspace-header">
+                <div><div class="eyebrow">Workspace</div><h2>AI assistant</h2></div>
+                <div class="panel-header-actions">
+                    ${this.hasConfiguredProvider() ? `<button class="icon-button" data-clear-chat title="Clear chat" aria-label="Clear chat">🗑</button>` : ""}
+                    <button class="action-button secondary" type="button" data-open-settings-tab="ai">AI settings</button>
+                </div>
+            </header>
+            <section class="ai-workspace-chat">
+                <div class="chat-messages" id="chat-messages">${this.renderMessages()}</div>
+            </section>
+            ${this.hasConfiguredProvider() ? `
                 <form class="chat-input-form" data-chat-form>
                     ${this.aiStatus === "thinking" ? '<div class="ai-status-indicator">⏳ Thinking…</div>' : ""}
                     <textarea class="chat-textarea" name="message" placeholder="Ask the assistant… (Ctrl+Enter to send)" aria-label="Assistant message" rows="3">${escapeHtml(this.chatDraftMessage)}</textarea>
                     <button class="action-button" type="submit" ${this.aiStatus === "thinking" ? "disabled" : ""}>Send</button>
                 </form>
-                `
-                    : ""
-                }
-            </aside>
-        `;
+            ` : `<div class="ai-workspace-empty">Configure an AI provider to start a conversation.</div>`}
+        </section>
+    `;
   }
 
   private renderSessionProfiles(): string {

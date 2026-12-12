@@ -1153,6 +1153,7 @@ class EiksyShell {
             return;
           }
           this.activeTabId = tabID;
+          this.activeWorkspace = "sessions";
           const activeTab = this.activeTab();
           this.sessionInnerTab = activeTab
             ? this.restoreSessionInnerTab(activeTab)
@@ -2069,6 +2070,7 @@ class EiksyShell {
     if (!profile) {
       return;
     }
+    this.activeWorkspace = "sessions";
     try {
       const tab = await LaunchSession(profileID);
       this.activeTabId = tab.id;
@@ -2494,7 +2496,6 @@ class EiksyShell {
                             ${this.showSidebarActionsMenu ? `
                                 <div class="sidebar-actions-menu-overlay" data-sidebar-actions-menu-overlay></div>
                                 <div class="sidebar-actions-menu" id="${this.sidebarActionsMenuID}" data-sidebar-actions-menu role="menu">
-                                    <button class="sidebar-actions-menu-item" data-open-session-modal role="menuitem"><span class="sidebar-actions-menu-icon">+</span><span>New session</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="ai" role="menuitem"><span class="sidebar-actions-menu-icon">🤖</span><span>AI settings</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="commandpolicy" role="menuitem"><span class="sidebar-actions-menu-icon">🛡️</span><span>Command Policy</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="portforward" role="menuitem"><span class="sidebar-actions-menu-icon">🔀</span><span>Port forwarding</span></button>

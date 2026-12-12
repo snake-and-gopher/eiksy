@@ -36,9 +36,13 @@ func (s *Service) CreateSessionProfileInput(input sessions.ProfileInput) error {
 		if strings.TrimSpace(input.KeyPassphrase) != "" {
 			if err := s.store.StoreSecret(securestorage.SessionKeyPassphraseKey(existing.ID), strings.TrimSpace(input.KeyPassphrase)); err != nil { return err }
 		}
-		if strings.EqualFold(strings.TrimSpace(input.Options["auth_method"]), "key") {
+		switch strings.ToLower(strings.TrimSpace(input.Options["auth_method"])) {
+		case "key":
 			_ = s.store.DeleteSecret(securestorage.SessionPasswordKey(existing.ID))
-		} else if strings.EqualFold(strings.TrimSpace(input.Options["auth_method"]), "password") {
+		case "password":
+			_ = s.store.DeleteSecret(securestorage.SessionKeyPassphraseKey(existing.ID))
+		case "kerberos":
+			_ = s.store.DeleteSecret(securestorage.SessionPasswordKey(existing.ID))
 			_ = s.store.DeleteSecret(securestorage.SessionKeyPassphraseKey(existing.ID))
 		}
 	}
@@ -660,6 +664,10 @@ func (s *Service) AcceptSSHHostKey(tabID string) error {
 	return s.sshManager.AcceptHostKey(tabID)
 }
 func (s *Service) profileWithSecrets(profile sessions.Profile) (sessions.Profile, error) {
+	if strings.EqualFold(strings.TrimSpace(profile.Options["auth_method"]), "kerberos") {
+		profile.Options = cloneProfileOptionsWithoutCredentialSecrets(profile.Options)
+		return profile, nil
+	}
 	if strings.TrimSpace(profile.SecretRef) == "" {
 		if _, err := s.store.LoadSecret(securestorage.SessionPasswordKey(profile.ID)); err != nil && !errors.Is(err, securestorage.ErrMasterPasswordRequired) {
 			return sessions.Profile{}, err
@@ -684,6 +692,9 @@ func (s *Service) scrubProfilesForShell(profiles []sessions.Profile) []sessions.
 }
 
 func (s *Service) profileCredential(profile sessions.Profile) (string, error) {
+	if strings.EqualFold(strings.TrimSpace(profile.Options["auth_method"]), "kerberos") {
+		return "", nil
+	}
 	if strings.TrimSpace(profile.SecretRef) != "" {
 		return s.resolveCredentialReference(profile.SecretRef)
 	}

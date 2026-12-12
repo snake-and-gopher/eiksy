@@ -1,6 +1,6 @@
 module eiksy
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/bodgit/sshkrb5 v1.2.1
@@ -73,7 +73,7 @@ require (
 	github.com/valyala/fasttemplate v1.2.2 // indirect
 	github.com/wailsapp/go-webview2 v1.0.22 // indirect
 	github.com/wailsapp/mimetype v1.4.1 // indirect
-	golang.org/x/net v0.57.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/term v0.45.0 // indirect
 	golang.org/x/text v0.41.0 // indirect

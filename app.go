@@ -60,8 +60,8 @@ func (a *App) startup(ctx context.Context) {
 		a.service.EmitLog("warn", "Disk store unavailable; running with in-memory defaults.")
 	} else {
 		a.service.EmitLog("info", "Application started with disk storage.")
-		a.autoImportInitialSSHConfig()
 	}
+	a.autoImportInitialSSHConfig()
 	debuglog.Printf("startup: complete")
 }
 
@@ -207,11 +207,7 @@ func (a *App) currentService() *app.Service {
 
 func (a *App) autoImportInitialSSHConfig() {
 	debuglog.Printf("startup: checking automatic SSH config import")
-	state := a.service.GetShellState()
-	if len(state.SessionProfiles) > 0 || state.Settings.SSHConfigAutoLoaded { debuglog.Printf("startup: SSH auto-import not needed"); return }
-	settingsSnapshot := state.Settings
-	settingsSnapshot.SSHConfigAutoLoaded = true
-	if err := a.service.UpdateSettings(settingsSnapshot); err != nil { debuglog.Printf("startup: unable to persist SSH auto-import marker: %v", err); a.service.EmitLog("warn", "Unable to persist SSH auto-import marker.") }
+	debuglog.Printf("startup: importing SSH config on every launch")
 	homeDir, err := os.UserHomeDir()
 	if err != nil || homeDir == "" { debuglog.Printf("startup: unable to resolve home directory: %v", err); return }
 	configPath := filepath.Join(homeDir, ".ssh", "config")

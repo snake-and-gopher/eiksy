@@ -3,6 +3,7 @@ module eiksy
 go 1.26.11
 
 require (
+	github.com/bodgit/sshkrb5 v1.2.1
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/pkg/sftp v1.13.11
 	github.com/tobischo/gokeepasslib/v3 v3.7.0

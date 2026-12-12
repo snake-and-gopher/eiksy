@@ -21,7 +21,7 @@ func BuildAuthMethods(credential string, options map[string]string, target strin
 	case "key":
 		privateKeyAuth, err := authMethodFromPrivateKey(credential, options)
 		if err != nil {
-			return nil, err
+			return nil, cleanup, err
 		}
 		authMethods = append(authMethods, privateKeyAuth)
 	case "kerberos":
@@ -37,7 +37,7 @@ func BuildAuthMethods(credential string, options map[string]string, target strin
 		if shouldUseAgent(options) {
 			agentAuth, err := authMethodFromAgent(options)
 			if err != nil {
-				return nil, err
+				return nil, cleanup, err
 			}
 			authMethods = append(authMethods, agentAuth)
 		}

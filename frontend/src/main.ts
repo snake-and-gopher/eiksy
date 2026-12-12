@@ -27,7 +27,6 @@ import {
   LaunchSession,
   ListSFTPFiles,
   NavigateSFTP,
-  ImportSSHConfig,
   ReadSFTPFile,
   ListCloudModels,
   SaveCloudProvider,
@@ -126,8 +125,7 @@ type TerminalState = {
 
 type Theme = "dark" | "light" | "green";
 type TerminalTheme = "black-on-white" | "gray-on-black" | "green-on-black";
-type SettingsTab =
-  "ai" | "commandpolicy" | "sshconfig" | "portforward" | "theme" | "about";
+type SettingsTab = "ai" | "commandpolicy" | "portforward" | "theme" | "about";
 type SessionModalTab = "host" | "auth" | "network" | "other";
 type SessionInnerTab = "console" | "sftp" | "agent";
 type VaultAuthMethod = "token" | "oidc" | "oidc-sec" | "domain";
@@ -282,7 +280,6 @@ class EiksyShell {
     editorError: "",
     selectedFiles: [],
   };
-  private sshConfigDraft = "";
   private theme: Theme;
   private terminalTheme: TerminalTheme;
   private sessionContextMenu: SessionContextMenuState = {
@@ -1169,28 +1166,6 @@ class EiksyShell {
       });
 
     root
-      ?.querySelector<HTMLTextAreaElement>("[data-ssh-config-import]")
-      ?.addEventListener("input", (event) => {
-        this.sshConfigDraft = (
-          event.currentTarget as HTMLTextAreaElement
-        ).value;
-      });
-
-    root
-      ?.querySelector<HTMLButtonElement>("[data-import-ssh-config]")
-      ?.addEventListener("click", async () => {
-        try {
-          await ImportSSHConfig(this.sshConfigDraft);
-          this.sshConfigDraft = "";
-          await this.refresh("");
-        } catch (error) {
-          this.setErrorMessage(
-            formatError("Unable to import SSH config", error),
-          );
-          this.render();
-        }
-      });
-
     root
       ?.querySelectorAll<HTMLButtonElement>("[data-tab-id]")
       .forEach((button) => {
@@ -2558,7 +2533,6 @@ class EiksyShell {
                                     <button class="sidebar-actions-menu-item" data-open-session-modal role="menuitem"><span class="sidebar-actions-menu-icon">+</span><span>New session</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="ai" role="menuitem"><span class="sidebar-actions-menu-icon">🤖</span><span>AI settings</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="commandpolicy" role="menuitem"><span class="sidebar-actions-menu-icon">🛡️</span><span>Command Policy</span></button>
-                                    <button class="sidebar-actions-menu-item" data-open-settings-tab="sshconfig" role="menuitem"><span class="sidebar-actions-menu-icon">📥</span><span>SSH Config import</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="portforward" role="menuitem"><span class="sidebar-actions-menu-icon">🔀</span><span>Port forwarding</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="theme" role="menuitem"><span class="sidebar-actions-menu-icon">🎨</span><span>Theme</span></button>
                                     <button class="sidebar-actions-menu-item" data-open-settings-tab="about" role="menuitem"><span class="sidebar-actions-menu-icon">ℹ️</span><span>About</span></button>
@@ -3396,7 +3370,6 @@ class EiksyShell {
     const titleByTab: Record<SettingsTab, string> = {
       ai: "AI settings",
       commandpolicy: "Command Policy",
-      sshconfig: "SSH Config import",
       portforward: "Port forwarding",
       theme: "Theme",
       about: "About",
@@ -3411,14 +3384,6 @@ class EiksyShell {
                 ${this.renderProviderSetup()}
             `,
       commandpolicy: this.renderCommandPolicyPanel(),
-      sshconfig: `
-                <div class="section-title">Import SSH Config</div>
-                <div class="import-box">
-                    <label class="import-label" for="ssh-config-import">Paste SSH config block</label>
-                    <textarea id="ssh-config-import" data-ssh-config-import placeholder="Host prod&#10;  HostName prod.internal&#10;  User ops&#10;  ProxyJump bastion">${escapeHtml(this.sshConfigDraft)}</textarea>
-                    <button class="action-button secondary" data-import-ssh-config>Import</button>
-                </div>
-            `,
       portforward: `
                 <div class="section-title">Port forwarding rules</div>
                 ${this.renderPortForwardRules()}

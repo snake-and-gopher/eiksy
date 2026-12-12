@@ -2481,8 +2481,7 @@ class EiksyShell {
   }
 
   private renderSidebarPanel(): string {
-    if (this.sidebarCollapsed) {
-      return `
+    return `
             <aside class="panel sidebar-panel ${this.sidebarCollapsed ? "collapsed" : ""}">
                 <div class="panel-header sidebar-brand">
                     <div>

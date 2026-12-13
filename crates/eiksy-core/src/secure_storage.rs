@@ -38,7 +38,7 @@ impl OsKeyring {
 
 impl MasterKeyProvider for OsKeyring {
     fn load_key(&self) -> Result<Zeroizing<[u8; KEY_LEN]>, SecureStorageError> {
-        let bytes = Self::entry()?.get_secret().map_err(|_| SecureStorageError::KeyringUnavailable)?;
+        let bytes = Zeroizing::new(Self::entry()?.get_secret().map_err(|_| SecureStorageError::KeyringUnavailable)?);
         let key: [u8; KEY_LEN] = bytes.as_slice().try_into().map_err(|_| SecureStorageError::KeyringUnavailable)?;
         Ok(Zeroizing::new(key))
     }
@@ -123,8 +123,11 @@ impl<K: MasterKeyProvider> EncryptedSecretStore<K> {
         let nonce = XNonce::from_slice(&bytes[9..HEADER_LEN]);
         let mut plaintext = Zeroizing::new(cipher.decrypt(nonce, Payload { msg: &bytes[HEADER_LEN..], aad: AAD })
             .map_err(|_| SecureStorageError::AuthenticationFailed)?);
-        let secrets: BTreeMap<String, Vec<u8>> = serde_json::from_slice(&plaintext).map_err(|_| SecureStorageError::InvalidPayload)?;
-        validate_secrets(&secrets)?;
+        let mut secrets: BTreeMap<String, Vec<u8>> = serde_json::from_slice(&plaintext).map_err(|_| SecureStorageError::InvalidPayload)?;
+        if let Err(error) = validate_secrets(&secrets) {
+            for value in secrets.values_mut() { value.zeroize(); }
+            return Err(error);
+        }
         plaintext.zeroize();
         Ok(Self { path, key_provider, master_key: key, secrets })
     }

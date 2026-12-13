@@ -39,12 +39,18 @@ impl std::fmt::Display for SecureStoreError {
                 write!(formatter, "invalid secure-store record: {message}")
             }
             Self::UnsupportedVersion(version) => {
-                write!(formatter, "secure-store format version {version} is not supported")
+                write!(
+                    formatter,
+                    "secure-store format version {version} is not supported"
+                )
             }
             Self::InvalidMasterPassword => write!(formatter, "invalid master password"),
             Self::InvalidKeyLength => write!(formatter, "master key must be exactly 32 bytes"),
             Self::Crypto(message) => {
-                write!(formatter, "secure-store cryptographic operation failed: {message}")
+                write!(
+                    formatter,
+                    "secure-store cryptographic operation failed: {message}"
+                )
             }
         }
     }
@@ -210,16 +216,12 @@ fn validate_master_key(master_key: &[u8]) -> Result<(), SecureStoreError> {
 }
 
 fn decode_field(value: &str, field: &str) -> Result<Vec<u8>, SecureStoreError> {
-    STANDARD
-        .decode(value)
-        .map_err(|error| SecureStoreError::InvalidRecord(format!("invalid base64 {field}: {error}")))
+    STANDARD.decode(value).map_err(|error| {
+        SecureStoreError::InvalidRecord(format!("invalid base64 {field}: {error}"))
+    })
 }
 
-fn encrypt_aead(
-    key: &[u8],
-    nonce: &[u8],
-    plaintext: &[u8],
-) -> Result<Vec<u8>, SecureStoreError> {
+fn encrypt_aead(key: &[u8], nonce: &[u8], plaintext: &[u8]) -> Result<Vec<u8>, SecureStoreError> {
     let cipher = XChaCha20Poly1305::new_from_slice(key)
         .map_err(|error| SecureStoreError::Crypto(error.to_string()))?;
     cipher
@@ -227,11 +229,7 @@ fn encrypt_aead(
         .map_err(|error| SecureStoreError::Crypto(error.to_string()))
 }
 
-fn decrypt_aead(
-    key: &[u8],
-    nonce: &[u8],
-    ciphertext: &[u8],
-) -> Result<Vec<u8>, SecureStoreError> {
+fn decrypt_aead(key: &[u8], nonce: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, SecureStoreError> {
     let cipher = XChaCha20Poly1305::new_from_slice(key)
         .map_err(|error| SecureStoreError::Crypto(error.to_string()))?;
     cipher
@@ -260,7 +258,9 @@ mod tests {
         let salt: Vec<u8> = (0..SALT_SIZE as u8).collect();
         let key = derive_legacy_wrapping_key("test-master-password", &salt).unwrap();
         assert_eq!(
-            key.iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
+            key.iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
             "585fa18b785b2d29000acfac53d69a56fa5b71ab7f10d31aa38a70b6a2f62405"
         );
     }

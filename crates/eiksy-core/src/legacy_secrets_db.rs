@@ -6,9 +6,7 @@
 //! master-key unlock flow has been implemented.
 
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
-use std::{
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 const MAX_DATABASE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SECRET_NAME_BYTES: usize = 256;
@@ -28,11 +26,21 @@ impl std::fmt::Display for LegacySecretsDbError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Io(message) => write!(formatter, "legacy secrets database I/O error: {message}"),
-            Self::InvalidPath => write!(formatter, "legacy secrets database path is not a regular file"),
-            Self::Database(message) => write!(formatter, "legacy secrets database error: {message}"),
-            Self::InvalidSchema(message) => write!(formatter, "legacy secrets database schema is unsupported: {message}"),
+            Self::InvalidPath => write!(
+                formatter,
+                "legacy secrets database path is not a regular file"
+            ),
+            Self::Database(message) => {
+                write!(formatter, "legacy secrets database error: {message}")
+            }
+            Self::InvalidSchema(message) => write!(
+                formatter,
+                "legacy secrets database schema is unsupported: {message}"
+            ),
             Self::InvalidSecretName => write!(formatter, "secret name is empty or too long"),
-            Self::EncryptedValueTooLarge => write!(formatter, "encrypted secret record exceeds the 1 MiB limit"),
+            Self::EncryptedValueTooLarge => {
+                write!(formatter, "encrypted secret record exceeds the 1 MiB limit")
+            }
         }
     }
 }
@@ -49,8 +57,8 @@ impl LegacySecretsDb {
     /// Open an existing regular database file without creating or modifying it.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, LegacySecretsDbError> {
         let path = path.as_ref();
-        let metadata = std::fs::metadata(path)
-            .map_err(|error| LegacySecretsDbError::Io(error.to_string()))?;
+        let metadata =
+            std::fs::metadata(path).map_err(|error| LegacySecretsDbError::Io(error.to_string()))?;
         if !metadata.is_file() {
             return Err(LegacySecretsDbError::InvalidPath);
         }
@@ -77,10 +85,7 @@ impl LegacySecretsDb {
     }
 
     /// Return one encrypted JSON envelope. No plaintext is ever produced here.
-    pub fn load_encrypted_value(
-        &self,
-        name: &str,
-    ) -> Result<Option<String>, LegacySecretsDbError> {
+    pub fn load_encrypted_value(&self, name: &str) -> Result<Option<String>, LegacySecretsDbError> {
         if name.trim().is_empty() || name.len() > MAX_SECRET_NAME_BYTES {
             return Err(LegacySecretsDbError::InvalidSecretName);
         }
@@ -123,10 +128,18 @@ fn validate_schema(connection: &Connection) -> Result<(), LegacySecretsDbError> 
         .next()
         .map_err(|error| LegacySecretsDbError::Database(error.to_string()))?
     {
-        let name: String = row.get(1).map_err(|error| LegacySecretsDbError::Database(error.to_string()))?;
-        let data_type: String = row.get(2).map_err(|error| LegacySecretsDbError::Database(error.to_string()))?;
-        let not_null: i64 = row.get(3).map_err(|error| LegacySecretsDbError::Database(error.to_string()))?;
-        let primary_key: i64 = row.get(5).map_err(|error| LegacySecretsDbError::Database(error.to_string()))?;
+        let name: String = row
+            .get(1)
+            .map_err(|error| LegacySecretsDbError::Database(error.to_string()))?;
+        let data_type: String = row
+            .get(2)
+            .map_err(|error| LegacySecretsDbError::Database(error.to_string()))?;
+        let not_null: i64 = row
+            .get(3)
+            .map_err(|error| LegacySecretsDbError::Database(error.to_string()))?;
+        let primary_key: i64 = row
+            .get(5)
+            .map_err(|error| LegacySecretsDbError::Database(error.to_string()))?;
         columns.push((name, data_type.to_ascii_uppercase(), not_null, primary_key));
     }
 

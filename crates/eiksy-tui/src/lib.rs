@@ -1,5 +1,6 @@
 //! Terminal presentation adapter. Business rules and security decisions belong
 //! in core/application services, never in TUI event handlers.
+pub mod ssh_terminal;
 
 use std::{error::Error, io};
 
@@ -34,8 +35,7 @@ impl Drop for TerminalSession {
     }
 }
 
-/// Start the first Rust TUI shell. This presentation-only slice does not yet
-/// implement connection, credential, policy or command-execution behavior.
+/// Start the first Rust TUI shell. Connection workflows are added by application services.
 pub fn run() -> Result<(), Box<dyn Error>> {
     let _session = TerminalSession::enter()?;
     let backend = CrosstermBackend::new(io::stdout());

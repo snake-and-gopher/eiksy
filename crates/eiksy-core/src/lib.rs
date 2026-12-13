@@ -1,10 +1,10 @@
 //! Shared, UI-independent Eiksy contracts and application capabilities.
-
 pub mod operation;
 pub mod persistence;
 pub mod secure_storage;
 pub mod sessions;
 pub mod settings;
+pub mod sftp;
 pub mod ssh_auth;
 pub mod ssh_config;
 pub mod ssh_shell;
@@ -17,7 +17,6 @@ pub enum EiksyError {
     InvalidInput(String),
     NotAvailable(&'static str),
 }
-
 impl std::fmt::Display for EiksyError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -29,7 +28,6 @@ impl std::fmt::Display for EiksyError {
         }
     }
 }
-
 impl std::error::Error for EiksyError {}
 pub type Result<T> = std::result::Result<T, EiksyError>;
 

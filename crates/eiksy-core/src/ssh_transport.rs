@@ -64,6 +64,7 @@ pub enum SshTransportError {
     AuthenticationFailed,
     InvalidCredentialEncoding,
     InvalidTimeout,
+    ProxyJumpRequiresConnectionService,
 }
 
 impl fmt::Debug for SshTransportError {
@@ -102,6 +103,7 @@ impl fmt::Display for SshTransportError {
                 write!(f, "SSH credentials must contain valid UTF-8 text")
             }
             Self::InvalidTimeout => write!(f, "SSH timeouts must be greater than zero"),
+            Self::ProxyJumpRequiresConnectionService => write!(f, "SSH profile uses ProxyJump; connect it through the core connection service"),
         }
     }
 }
@@ -288,6 +290,13 @@ impl SshTransport {
             }
         })?;
         validate_authentication_mode(profile.authentication_method, authentication)?;
+        if profile
+            .options
+            .get("ssh.proxy_jump")
+            .is_some_and(|jump| !jump.trim().is_empty() && !jump.eq_ignore_ascii_case("none"))
+        {
+            return Err(SshTransportError::ProxyJumpRequiresConnectionService);
+        }
         if profile.host.trim().is_empty() || profile.username.trim().is_empty() || profile.port == 0
         {
             return Err(SshTransportError::InvalidProfile(

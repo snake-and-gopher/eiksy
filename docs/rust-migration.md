@@ -14,8 +14,9 @@ Build one complete Rust application core and make every interface a client of it
 - [x] Map the legacy Go secure-storage v1 cryptographic envelope in Rust (codec only; no database/keyring access or credential migration).
 - [x] Add shared Go/Rust golden vectors for wrapped master keys and encrypted secret records.
 - [x] Add a bounded, read-only SQLite adapter for fetching individual encrypted legacy secret envelopes.
-- [ ] Implement and verify OS keyring compatibility on Windows, macOS and Linux.
-- [ ] Connect the verified keyring and SQLite adapters to an explicit unlock/decrypt service.
+- [x] Add an explicit unlock/decrypt service behind an injected, read-only keyring capability.
+- [ ] Implement and verify native OS keyring compatibility on Windows, macOS and Linux.
+- [ ] Connect verified platform keyring adapters to the legacy unlock service.
 - [ ] Port secure storage and credential-provider boundaries.
 - [ ] Port SSH authentication, SSH config import, ProxyJump, Kerberos and session lifecycle.
 - [ ] Port SFTP and remote file operations.
@@ -43,12 +44,14 @@ The Go implementation currently uses:
 - Argon2id v1.3 to derive a 32-byte wrapping key (3 iterations, 64 MiB, 4 lanes, 16-byte salt).
 - XChaCha20-Poly1305 with a 24-byte nonce and no additional authenticated data.
 - Standard padded Base64 inside JSON records with version 1.
-- A wrapped master-key record in the OS keyring under service eiksy, user master-key.
-- Encrypted secret envelopes in SQLite table secrets(name TEXT PRIMARY KEY, value TEXT NOT NULL).
+- A wrapped master-key record in the OS keyring under service `eiksy`, account `master-key`.
+- Encrypted secret envelopes in SQLite table `secrets(name TEXT PRIMARY KEY, value TEXT NOT NULL)`.
 
 The Rust secure-storage module implements the cryptographic envelope. Go and Rust tests share fixed golden vectors for both record types and the derived Argon2id key. The codec validates versions and input lengths, and uses zeroizing buffers for derived and unwrapped keys.
 
-The legacy SQLite adapter opens an existing database with SQLite READ_ONLY flags, validates the exact legacy table shape, and retrieves one encrypted value by key. It does not enumerate keys, create files, change schema, decrypt values, or write. Database and record sizes are bounded. This adapter is not yet connected to a keyring or unlock flow. Do not treat these compatibility components as permission to migrate or rewrite secrets.
+The legacy SQLite adapter opens an existing database with SQLite READ_ONLY flags, validates the exact legacy table shape, and retrieves one encrypted value by key. It does not enumerate keys, create files, change schema, decrypt values, or write. Database and record sizes are bounded.
+
+The explicit legacy unlock service accepts an injected keyring capability. Only calling its unlock operation reads the single `eiksy/master-key` item; the service then decrypts individual named records on demand. The in-memory master key and returned plaintext use zeroizing buffers, and locking clears the key. The service has no write or key-enumeration API. Native OS keyring adapters are deliberately not connected yet: platform behavior and compatibility with Go's keyring backends must be verified before enabling them. Until then, the Go application remains authoritative and no automatic credential import or migration is performed.
 
 ## Workspace
 

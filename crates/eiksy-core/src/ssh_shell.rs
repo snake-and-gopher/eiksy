@@ -209,11 +209,11 @@ fn run_shell(
         if let Some(next_size) = pending_resize {
             match channel.request_pty_size(next_size.columns, next_size.rows, None, None) {
                 Ok(()) => pending_resize = None,
-                Err(error) if std::io::Error::from(error).kind() == ErrorKind::WouldBlock => {}
-                Err(_) => {
-                    let _ = events.send(SshShellEvent::Failed(SshShellError::Transport));
-                    closing = true;
-                    continue;
+                Err(error) => {
+                    if std::io::Error::from(error).kind() != ErrorKind::WouldBlock {
+                        let _ = events.send(SshShellEvent::Failed(SshShellError::Transport));
+                        closing = true;
+                    }
                 }
             }
         }

@@ -19,7 +19,7 @@
 
 ## Rust migration
 
-The next-generation runtime is being built in Rust. The console (ratatui + crossterm) is the primary product surface; the Tauri desktop app will be a second adapter over the same application services. The existing Go/Wails application remains the production runtime until Rust reaches tested feature parity and data migration is validated. A read-only preview of legacy sessions and settings is available with `eiksy migrate inspect --from ~/.eiksy`; it does not touch credentials or modify source files. See [ADR-0005](docs/adr/0005-rust-runtime-and-terminal-first-product.md) and the [migration plan](docs/rust-migration.md).
+The next-generation runtime is being built in Rust. The console (ratatui + crossterm) is the primary product surface; the Tauri desktop app will be a second adapter over the same application services. The Rust runtime is a clean start: it owns a new workspace and secure-storage format, with no import or backward compatibility for Go/Wails data. The existing Go/Wails application remains independently usable while Rust reaches feature parity. See [ADR-0005](docs/adr/0005-rust-runtime-and-terminal-first-product.md) and the [Rust runtime plan](docs/rust-runtime.md).
 
 ## What is Eiksy?
 

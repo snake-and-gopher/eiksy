@@ -1,9 +1,6 @@
 //! Shared, UI-independent Eiksy contracts and application capabilities.
 
-pub mod legacy_secrets_db;
-pub mod migration;
 pub mod persistence;
-pub mod secure_storage;
 pub mod sessions;
 pub mod settings;
 

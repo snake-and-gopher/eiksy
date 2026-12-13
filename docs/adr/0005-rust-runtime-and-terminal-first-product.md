@@ -14,9 +14,9 @@ Eiksy has grown across a Go/Wails desktop application and a separate Go local-ag
 
 ### 1. Rust is the implementation language for the new runtime
 
-New runtime capabilities are implemented in Rust. The existing Go application remains operational during migration and is removed only after feature parity, data migration and release acceptance are demonstrated.
+New runtime capabilities are implemented in Rust. The Rust runtime is a clean start and does not preserve Go data formats, credential formats, keyring identifiers or import behavior. There are no compatibility shims, dual writes or automatic data conversion.
 
-Migration is incremental. Go and Rust may coexist during transition, but must not silently create competing sources of truth for user data.
+The existing Go application remains independently usable while Rust capabilities are developed. It is not a source of data for the Rust runtime and does not share mutable state with it. Go is removed from the product only after Rust feature parity and release acceptance are demonstrated.
 
 ### 2. One application core, multiple presentation adapters
 
@@ -71,20 +71,18 @@ Split crates as concrete use cases arrive; avoid empty abstraction crates withou
 
 No frontend may call SSH/SFTP transports, secure storage implementations or command executors directly.
 
-### 7. Data compatibility
+### 7. Data ownership
 
-Existing user data must not be discarded or silently reset. Before replacing a Go-owned store, Rust must define a versioned migration, validate it against representative existing data and preserve a rollback/recovery path.
-
-During coexistence, each data store has an explicit owner. Avoid dual writes unless a tested consistency protocol requires them.
+The Rust runtime owns a new, independent workspace and secure-storage format. It starts empty and does not read, import, convert or write Go-owned files or credentials. Schema versioning applies only to Rust-owned data and does not imply cross-application migration.
 
 ## Consequences
 
 - One implementation of product behavior and security policy.
 - A fully capable console product rather than a local-only sidecar.
 - Desktop becomes another client of the same application services.
-- Migration is incremental; Go remains until parity, migration and rollback gates pass.
+- Go and Rust can be developed independently without competing writes or implicit data conversion.
 - TUI and desktop have separate presentation/testing concerns.
 
-## Migration gates
+## Release gate
 
-Go components are removed only when each Rust replacement has documented feature parity, unit/integration/security tests, validated data migration where applicable, cross-platform CI and release acceptance with rollback/recovery documented.
+The Go runtime is removed only when Rust has documented feature parity, unit/integration/security tests, cross-platform CI and release acceptance. No data-migration or backward-compatibility gate is required.

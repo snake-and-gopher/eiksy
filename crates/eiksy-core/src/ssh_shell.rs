@@ -1,0 +1,275 @@
+//! Interactive SSH shell worker. All libssh2 calls stay off the UI thread.
+
+use crate::ssh_transport::AuthenticatedSshSession;
+use std::{
+    io::{ErrorKind, Read, Write},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, Sender, SyncSender, TryRecvError, TrySendError},
+        Arc,
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+const MAX_INPUT_CHUNK: usize = 64 * 1024;
+const READ_BUFFER_SIZE: usize = 16 * 1024;
+const COMMAND_QUEUE_CAPACITY: usize = 128;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TerminalSize {
+    pub columns: u32,
+    pub rows: u32,
+}
+
+impl TerminalSize {
+    pub fn validate(self) -> Result<Self, SshShellError> {
+        if !(1..=u16::MAX as u32).contains(&self.columns)
+            || !(1..=u16::MAX as u32).contains(&self.rows)
+        {
+            return Err(SshShellError::InvalidTerminalSize);
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SshShellError {
+    InvalidTerminalSize,
+    ChannelOpen,
+    PtyRequest,
+    ShellStart,
+    InputTooLarge,
+    InputClosed,
+    CommandQueueFull,
+    Transport,
+    WorkerPanicked,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SshShellEvent {
+    Started,
+    Output(Vec<u8>),
+    Exited { status: Option<i32> },
+    Failed(SshShellError),
+}
+
+enum Command {
+    Input(Vec<u8>),
+    Resize(TerminalSize),
+}
+
+/// A handle to a shell running on its own worker thread.
+pub struct SshShellHandle {
+    commands: SyncSender<Command>,
+    events: Receiver<SshShellEvent>,
+    shutdown: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl SshShellHandle {
+    pub fn start(
+        connection: AuthenticatedSshSession,
+        terminal_size: TerminalSize,
+    ) -> Result<Self, SshShellError> {
+        let terminal_size = terminal_size.validate()?;
+        let (command_tx, command_rx) = mpsc::sync_channel(COMMAND_QUEUE_CAPACITY);
+        let (event_tx, event_rx) = mpsc::channel();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let worker_shutdown = shutdown.clone();
+        let worker = thread::Builder::new()
+            .name("eiksy-ssh-shell".into())
+            .spawn(move || {
+                run_shell(connection, terminal_size, command_rx, event_tx, worker_shutdown)
+            })
+            .map_err(|_| SshShellError::Transport)?;
+
+        Ok(Self {
+            commands: command_tx,
+            events: event_rx,
+            shutdown,
+            worker: Some(worker),
+        })
+    }
+
+    /// Queue terminal input. Large writes and a full command queue are rejected.
+    pub fn send_input(&self, bytes: &[u8]) -> Result<(), SshShellError> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        if bytes.len() > MAX_INPUT_CHUNK {
+            return Err(SshShellError::InputTooLarge);
+        }
+        self.try_send(Command::Input(bytes.to_vec()))
+    }
+
+    pub fn resize(&self, size: TerminalSize) -> Result<(), SshShellError> {
+        self.try_send(Command::Resize(size.validate()?))
+    }
+
+    fn try_send(&self, command: Command) -> Result<(), SshShellError> {
+        self.commands.try_send(command).map_err(|error| match error {
+            TrySendError::Full(_) => SshShellError::CommandQueueFull,
+            TrySendError::Disconnected(_) => SshShellError::InputClosed,
+        })
+    }
+
+    pub fn events(&self) -> &Receiver<SshShellEvent> {
+        &self.events
+    }
+
+    /// Request a graceful close and wait for the worker to release its SSH channel.
+    pub fn close(mut self) -> Result<(), SshShellError> {
+        self.shutdown.store(true, Ordering::Release);
+        self.join_worker()
+    }
+
+    fn join_worker(&mut self) -> Result<(), SshShellError> {
+        match self.worker.take() {
+            Some(worker) => worker.join().map_err(|_| SshShellError::WorkerPanicked),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for SshShellHandle {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::Release);
+        // The worker uses non-blocking channel I/O and therefore observes shutdown.
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn run_shell(
+    connection: AuthenticatedSshSession,
+    size: TerminalSize,
+    commands: Receiver<Command>,
+    events: Sender<SshShellEvent>,
+    shutdown: Arc<AtomicBool>,
+) {
+    let session = connection.session();
+    let mut channel = match session.channel_session() {
+        Ok(channel) => channel,
+        Err(_) => {
+            let _ = events.send(SshShellEvent::Failed(SshShellError::ChannelOpen));
+            return;
+        }
+    };
+    if channel
+        .request_pty("xterm-256color", None, Some((size.columns, size.rows, 0, 0)))
+        .is_err()
+    {
+        let _ = events.send(SshShellEvent::Failed(SshShellError::PtyRequest));
+        return;
+    }
+    if channel.shell().is_err() {
+        let _ = events.send(SshShellEvent::Failed(SshShellError::ShellStart));
+        return;
+    }
+
+    // Non-blocking mode lets the worker poll input/resize/close commands without
+    // tying cancellation latency to a remote terminal read.
+    session.set_blocking(false);
+    let _ = events.send(SshShellEvent::Started);
+    let mut read_buffer = [0_u8; READ_BUFFER_SIZE];
+    let mut pending_input = Vec::<u8>::new();
+    let mut pending_resize = None;
+    let mut closing = false;
+
+    while !closing && !shutdown.load(Ordering::Acquire) {
+        loop {
+            match commands.try_recv() {
+                Ok(Command::Input(bytes)) => pending_input.extend_from_slice(&bytes),
+                Ok(Command::Resize(next_size)) => pending_resize = Some(next_size),
+                Err(TryRecvError::Disconnected) => {
+                    closing = true;
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+            }
+        }
+        if closing || shutdown.load(Ordering::Acquire) {
+            break;
+        }
+
+        if let Some(next_size) = pending_resize {
+            match channel.request_pty_size(next_size.columns, next_size.rows, None, None) {
+                Ok(()) => pending_resize = None,
+                Err(error) if std::io::Error::from(error).kind() == ErrorKind::WouldBlock => {}
+                Err(_) => {
+                    let _ = events.send(SshShellEvent::Failed(SshShellError::Transport));
+                    closing = true;
+                    continue;
+                }
+            }
+        }
+
+        if !pending_input.is_empty() {
+            match channel.write(&pending_input) {
+                Ok(0) => {}
+                Ok(written) => {
+                    pending_input.drain(..written);
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                Err(_) => {
+                    let _ = events.send(SshShellEvent::Failed(SshShellError::Transport));
+                    closing = true;
+                    continue;
+                }
+            }
+        }
+
+        match channel.read(&mut read_buffer) {
+            Ok(0) => {
+                if channel.eof() {
+                    break;
+                }
+            }
+            Ok(read) => {
+                if events
+                    .send(SshShellEvent::Output(read_buffer[..read].to_vec()))
+                    .is_err()
+                {
+                    closing = true;
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+            Err(_) => {
+                let _ = events.send(SshShellEvent::Failed(SshShellError::Transport));
+                closing = true;
+            }
+        }
+
+        if !closing {
+            thread::sleep(Duration::from_millis(8));
+        }
+    }
+
+    // Use a short bounded blocking window for graceful channel shutdown.
+    session.set_blocking(true);
+    session.set_timeout(1_000);
+    let _ = channel.send_eof();
+    let _ = channel.close();
+    let status = channel.exit_status().ok();
+    let _ = events.send(SshShellEvent::Exited { status });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_dimensions_must_be_nonzero_and_bounded() {
+        assert!(TerminalSize { columns: 80, rows: 24 }.validate().is_ok());
+        assert_eq!(
+            TerminalSize { columns: 0, rows: 24 }.validate(),
+            Err(SshShellError::InvalidTerminalSize)
+        );
+        assert_eq!(
+            TerminalSize { columns: 80, rows: 70_000 }.validate(),
+            Err(SshShellError::InvalidTerminalSize)
+        );
+    }
+}

@@ -17,6 +17,12 @@
 
 ---
 
+## Rust migration
+
+## Rust migration
+
+The next-generation runtime is being built in Rust. The console (ratatui + crossterm) is the primary product surface; the Tauri desktop app will be a second adapter over the same application services. The existing Go/Wails application remains the production runtime until Rust reaches tested feature parity and data migration is validated. See [ADR-0005](docs/adr/0005-rust-runtime-and-terminal-first-product.md) and the [migration plan](docs/rust-migration.md).
+
 ## What is Eiksy?
 
 **Eiksy is an AI-powered remote operations workstation for infrastructure engineers, DevOps engineers and system administrators.**

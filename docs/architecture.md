@@ -251,3 +251,10 @@ Revisit it only when there is a concrete requirement that cannot be satisfied sa
 A new feature, by itself, is not sufficient justification for an architectural rewrite.
 
 > **Build features, not foundations.**
+
+
+## Rust target runtime (migration)
+
+The target runtime and adapter decision is recorded in [ADR-0005](adr/0005-rust-runtime-and-terminal-first-product.md). Rust core/application services are the single owner of product behavior and security decisions. The CLI/TUI (ratatui + crossterm) is the first-class console adapter; Tauri is the desktop adapter. Both call the same services. Neither frontend is a security boundary.
+
+The current Go/Wails implementation remains the production runtime during migration. This target description does not imply feature parity: capabilities and persisted data move only through incremental, tested migration slices. See [the Rust migration plan](rust-migration.md).

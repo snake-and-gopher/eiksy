@@ -365,11 +365,7 @@ mod tests {
         let mut invalid = profile("ssh-prod");
         invalid.protocol_id = "ssh".into();
         invalid.authentication_method = crate::sessions::SshAuthenticationMethod::Password;
-        let result = WorkspaceStore::create(
-            &directory,
-            vec![invalid],
-            AppSettings::default(),
-        );
+        let result = WorkspaceStore::create(&directory, vec![invalid], AppSettings::default());
         assert!(matches!(result, Err(PersistenceError::InvalidData(_))));
         let _ = fs::remove_dir_all(directory);
     }

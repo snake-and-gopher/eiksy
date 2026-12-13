@@ -77,6 +77,9 @@ mod tests {
             r#"{"id":"local","protocol_id":"ssh","host":"localhost","port":22}"#,
         )
         .unwrap();
-        assert_eq!(profile.authentication_method, SshAuthenticationMethod::Agent);
+        assert_eq!(
+            profile.authentication_method,
+            SshAuthenticationMethod::Agent
+        );
     }
 }

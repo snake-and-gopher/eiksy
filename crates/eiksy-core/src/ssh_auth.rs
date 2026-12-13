@@ -21,7 +21,9 @@ impl std::fmt::Display for SshAuthenticationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnsupportedProtocol => write!(f, "SSH authentication requires an SSH profile"),
-            Self::InvalidProfile(message) => write!(f, "invalid SSH authentication profile: {message}"),
+            Self::InvalidProfile(message) => {
+                write!(f, "invalid SSH authentication profile: {message}")
+            }
             Self::Storage(error) => write!(f, "cannot resolve SSH credential: {error}"),
         }
     }
@@ -66,7 +68,9 @@ impl ResolvedSshAuthentication {
 
     pub fn private_key_passphrase_bytes(&self) -> Option<&[u8]> {
         match self {
-            Self::PrivateKey { passphrase, .. } => passphrase.as_ref().map(|value| value.as_slice()),
+            Self::PrivateKey { passphrase, .. } => {
+                passphrase.as_ref().map(|value| value.as_slice())
+            }
             _ => None,
         }
     }
@@ -119,28 +123,28 @@ pub fn resolve_ssh_authentication<K: MasterKeyProvider + Clone>(
         SshAuthenticationMethod::Agent => Ok(ResolvedSshAuthentication::Agent),
         SshAuthenticationMethod::Password => {
             let reference = profile.secret_ref.as_deref().expect("validated reference");
-            let password = storage
-                .get_secret(reference)?
-                .ok_or(SshAuthenticationError::InvalidProfile(
-                    "password secret reference does not exist",
-                ))?;
+            let password =
+                storage
+                    .get_secret(reference)?
+                    .ok_or(SshAuthenticationError::InvalidProfile(
+                        "password secret reference does not exist",
+                    ))?;
             Ok(ResolvedSshAuthentication::Password { password })
         }
         SshAuthenticationMethod::PrivateKey => {
             let reference = profile.secret_ref.as_deref().expect("validated reference");
-            let private_key = storage
-                .get_secret(reference)?
-                .ok_or(SshAuthenticationError::InvalidProfile(
-                    "private-key secret reference does not exist",
-                ))?;
+            let private_key =
+                storage
+                    .get_secret(reference)?
+                    .ok_or(SshAuthenticationError::InvalidProfile(
+                        "private-key secret reference does not exist",
+                    ))?;
             let passphrase = match profile.private_key_passphrase_ref.as_deref() {
-                Some(reference) => Some(
-                    storage
-                        .get_secret(reference)?
-                        .ok_or(SshAuthenticationError::InvalidProfile(
-                            "private-key passphrase reference does not exist",
-                        ))?,
-                ),
+                Some(reference) => Some(storage.get_secret(reference)?.ok_or(
+                    SshAuthenticationError::InvalidProfile(
+                        "private-key passphrase reference does not exist",
+                    ),
+                )?),
                 None => None,
             };
             Ok(ResolvedSshAuthentication::PrivateKey {
@@ -193,7 +197,12 @@ mod tests {
 
     impl MasterKeyProvider for TestKeyring {
         fn load_key(&self) -> Result<Zeroizing<[u8; KEY_LEN]>, SecureStorageError> {
-            self.0.lock().unwrap().as_ref().copied().map(Zeroizing::new)
+            self.0
+                .lock()
+                .unwrap()
+                .as_ref()
+                .copied()
+                .map(Zeroizing::new)
                 .ok_or(SecureStorageError::KeyringUnavailable)
         }
 
@@ -211,7 +220,10 @@ mod tests {
     }
 
     fn temp_dir() -> PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         std::env::temp_dir().join(format!("eiksy-ssh-auth-{}-{nonce}", std::process::id()))
     }
 
@@ -232,20 +244,27 @@ mod tests {
         let directory = temp_dir();
         let mut storage = SecureStorageManager::new(&directory, TestKeyring::default());
         storage.initialize().unwrap();
-        storage.set_secret("ssh:prod:password", b"secret-password").unwrap();
+        storage
+            .set_secret("ssh:prod:password", b"secret-password")
+            .unwrap();
 
         let mut saved = profile(SshAuthenticationMethod::Password);
         saved.secret_ref = Some("ssh:prod:password".into());
 
         let resolved = resolve_ssh_authentication(&saved, &storage).unwrap();
-        assert_eq!(resolved.password_bytes(), Some(b"secret-password".as_slice()));
+        assert_eq!(
+            resolved.password_bytes(),
+            Some(b"secret-password".as_slice())
+        );
         let serialized = serde_json::to_string(&saved).unwrap();
         assert!(!serialized.contains("secret-password"));
 
         storage.lock();
         assert!(matches!(
             resolve_ssh_authentication(&saved, &storage),
-            Err(SshAuthenticationError::Storage(SecureStorageManagerError::Locked))
+            Err(SshAuthenticationError::Storage(
+                SecureStorageManagerError::Locked
+            ))
         ));
         let _ = fs::remove_dir_all(directory);
     }
@@ -256,14 +275,19 @@ mod tests {
         let mut storage = SecureStorageManager::new(&directory, TestKeyring::default());
         storage.initialize().unwrap();
         storage.set_secret("ssh:prod:key", b"PRIVATE KEY").unwrap();
-        storage.set_secret("ssh:prod:passphrase", b"key phrase").unwrap();
+        storage
+            .set_secret("ssh:prod:passphrase", b"key phrase")
+            .unwrap();
 
         let mut saved = profile(SshAuthenticationMethod::PrivateKey);
         saved.secret_ref = Some("ssh:prod:key".into());
         saved.private_key_passphrase_ref = Some("ssh:prod:passphrase".into());
 
         let resolved = resolve_ssh_authentication(&saved, &storage).unwrap();
-        assert_eq!(resolved.private_key_bytes(), Some(b"PRIVATE KEY".as_slice()));
+        assert_eq!(
+            resolved.private_key_bytes(),
+            Some(b"PRIVATE KEY".as_slice())
+        );
         assert_eq!(
             resolved.private_key_passphrase_bytes(),
             Some(b"key phrase".as_slice())
@@ -275,11 +299,8 @@ mod tests {
     fn agent_authentication_needs_no_secret_store() {
         let directory = temp_dir();
         let storage = SecureStorageManager::new(&directory, TestKeyring::default());
-        let resolved = resolve_ssh_authentication(
-            &profile(SshAuthenticationMethod::Agent),
-            &storage,
-        )
-        .unwrap();
+        let resolved =
+            resolve_ssh_authentication(&profile(SshAuthenticationMethod::Agent), &storage).unwrap();
         assert!(matches!(resolved, ResolvedSshAuthentication::Agent));
         assert!(!directory.exists());
     }

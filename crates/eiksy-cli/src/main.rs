@@ -43,10 +43,7 @@ fn run_migration_command(args: Vec<String>) -> ExitCode {
     }
 }
 
-fn parse_directory_args(
-    args: &[String],
-    needs_destination: bool,
-) -> Result<(PathBuf, Option<PathBuf>), String> {
+fn parse_directory_args(args: &[String], needs_destination: bool) -> Result<(PathBuf, Option<PathBuf>), String> {
     let mut source = None;
     let mut destination = None;
     let mut index = 0;
@@ -60,11 +57,7 @@ fn parse_directory_args(
                 destination = Some(PathBuf::from(&args[index + 1]));
                 index += 2;
             }
-            other => {
-                return Err(format!(
-                    "unexpected or incomplete migration argument: {other}"
-                ))
-            }
+            other => return Err(format!("unexpected or incomplete migration argument: {other}")),
         }
     }
     let source = source.ok_or_else(|| "missing --from <LEGACY_DIR>".to_string())?;
@@ -89,14 +82,9 @@ fn run_inspect_command(args: &[String]) -> ExitCode {
             println!("Session profiles: {}", preview.sessions.len());
             println!("Theme: {}", preview.settings.theme);
             println!("Default protocol: {}", preview.settings.default_protocol);
-            println!(
-                "Port forwarding rules: {}",
-                preview.settings.port_forward_rules.len()
-            );
+            println!("Port forwarding rules: {}", preview.settings.port_forward_rules.len());
             println!("\nRead-only preview completed. No files were changed.");
-            println!(
-                "Credentials, AI state and secure storage are not part of this migration slice."
-            );
+            println!("Credentials, AI state and secure storage are not part of this migration slice.");
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -122,16 +110,9 @@ fn run_import_command(args: &[String]) -> ExitCode {
         }
     };
     let count = preview.sessions.len();
-    match eiksy_core::persistence::WorkspaceStore::create(
-        &destination,
-        preview.sessions,
-        preview.settings,
-    ) {
+    match eiksy_core::persistence::WorkspaceStore::create(&destination, preview.sessions, preview.settings) {
         Ok(store) => {
-            println!(
-                "Imported {count} session profiles into {}",
-                store.file_path().display()
-            );
+            println!("Imported {count} session profiles into {}", store.file_path().display());
             println!("Non-secret settings were imported. Legacy files were not modified.");
             println!("Credentials, AI state and secure storage were not imported.");
             ExitCode::SUCCESS

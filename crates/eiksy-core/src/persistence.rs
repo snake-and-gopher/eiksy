@@ -89,9 +89,7 @@ impl WorkspaceStore {
                     document: WorkspaceDocument::new(Vec::new(), AppSettings::default()),
                 });
             }
-            Err(error) => {
-                return Err(PersistenceError::Io(format!("{}: {error}", path.display())))
-            }
+            Err(error) => return Err(PersistenceError::Io(format!("{}: {error}", path.display()))),
         };
 
         let size = file
@@ -292,8 +290,7 @@ mod tests {
     #[test]
     fn create_never_overwrites_an_existing_workspace() {
         let directory = temp_dir();
-        WorkspaceStore::create(&directory, vec![profile("first")], AppSettings::default())
-            .unwrap();
+        WorkspaceStore::create(&directory, vec![profile("first")], AppSettings::default()).unwrap();
         let error =
             WorkspaceStore::create(&directory, vec![profile("second")], AppSettings::default())
                 .unwrap_err();

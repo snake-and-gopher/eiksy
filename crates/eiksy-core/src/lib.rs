@@ -17,10 +17,7 @@ impl std::fmt::Display for EiksyError {
         match self {
             Self::InvalidInput(message) => write!(formatter, "invalid input: {message}"),
             Self::NotAvailable(capability) => {
-                write!(
-                    formatter,
-                    "{capability} is not available in the Rust runtime yet"
-                )
+                write!(formatter, "{capability} is not available in the Rust runtime yet")
             }
         }
     }
@@ -37,13 +34,7 @@ mod tests {
 
     #[test]
     fn errors_have_user_facing_messages() {
-        assert_eq!(
-            EiksyError::InvalidInput("empty host".into()).to_string(),
-            "invalid input: empty host"
-        );
-        assert_eq!(
-            EiksyError::NotAvailable("SSH").to_string(),
-            "SSH is not available in the Rust runtime yet"
-        );
+        assert_eq!(EiksyError::InvalidInput("empty host".into()).to_string(), "invalid input: empty host");
+        assert_eq!(EiksyError::NotAvailable("SSH").to_string(), "SSH is not available in the Rust runtime yet");
     }
 }

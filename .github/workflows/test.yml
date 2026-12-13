@@ -58,3 +58,22 @@ jobs:
 
       - name: Test local execution and application packages
         run: go test -timeout 2m ./internal/localexec ./cmd/eiksy-cli
+
+  rust:
+    name: Rust workspace checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Rust tests
+        run: cargo test --workspace

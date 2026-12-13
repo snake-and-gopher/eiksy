@@ -3,9 +3,7 @@
 //! The manager is intentionally UI-independent. It never places secret values
 //! in workspace metadata, diagnostics, or serialized application state.
 
-use crate::secure_storage::{
-    EncryptedSecretStore, MasterKeyProvider, SecureStorageError,
-};
+use crate::secure_storage::{EncryptedSecretStore, MasterKeyProvider, SecureStorageError};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -109,11 +107,7 @@ impl<K: MasterKeyProvider + Clone> SecureStorageManager<K> {
         self.store = None;
     }
 
-    pub fn set_secret(
-        &mut self,
-        id: &str,
-        value: &[u8],
-    ) -> Result<(), SecureStorageManagerError> {
+    pub fn set_secret(&mut self, id: &str, value: &[u8]) -> Result<(), SecureStorageManagerError> {
         self.store
             .as_mut()
             .ok_or(SecureStorageManagerError::Locked)?

@@ -1,0 +1,54 @@
+# Rust runtime
+
+The permanent architecture decision is [ADR-0005](adr/0005-rust-runtime-and-terminal-first-product.md).
+
+## Product direction
+
+Eiksy is being rebuilt as a native Rust application. This is a clean start, not a compatibility port:
+
+- No import from the Go/Wails application's files or databases.
+- No support for the Go secure-storage envelope or its keyring identifiers.
+- No automatic conversion, dual writes, compatibility shims or rollback to the old data format.
+- The Rust runtime owns a new workspace and a newly designed secure-storage format.
+- Existing Go releases remain usable as a separate application while Rust capabilities are developed. They do not share mutable state with Rust.
+
+The Rust workspace starts empty. Users configure connection profiles, settings and credentials in the Rust application.
+
+## Architecture
+
+Build one complete Rust application core and make every interface a client of it. The console is the first complete client; Tauri desktop follows on the same services.
+
+    crates/
+      eiksy-core/  # domain models, application services and security boundaries
+      eiksy-cli/   # process entry point and scriptable commands
+      eiksy-tui/   # ratatui + crossterm presentation
+      eiksy-desktop/ # future Tauri adapter
+
+UI layers must not own business logic, authorization, credential handling, transport internals or command policy. CLI/TUI and desktop call the same Rust application services.
+
+## Implementation phases
+
+- [x] Establish Cargo workspace, core error contract, CLI entry point and ratatui/crossterm TUI shell.
+- [x] Define native session/settings models and a versioned Rust-owned workspace document.
+- [ ] Design and implement Rust-native secure storage and OS credential integration; no Go-format compatibility.
+- [ ] Port SSH authentication, SSH config import, ProxyJump, Kerberos and session lifecycle.
+- [ ] Port SFTP and remote file operations.
+- [ ] Deliver a complete console workflow: sessions, terminal, files and command mode.
+- [ ] Port AI providers, conversation state, tools, policy, approval and audit.
+- [ ] Build the Tauri desktop adapter over the same application services.
+- [ ] Demonstrate feature parity, cross-platform acceptance and release readiness; retire the Go/Wails runtime.
+
+## Workspace data
+
+The Rust application stores non-secret profile metadata and settings in its own versioned `workspace.json`. Secret values are not accepted by the workspace models and must be stored through the dedicated secure-storage service once implemented.
+
+The workspace writer uses atomic replacement, bounded reads, schema validation and restrictive Unix directory permissions. Schema versions describe the Rust format only; they are not migration hooks for the Go application.
+
+## Development
+
+Install the stable Rust toolchain (the repository pins the channel to stable).
+
+    cargo fmt --all -- --check
+    cargo test --workspace
+
+The Go/Wails application remains independently buildable during Rust development. The two applications do not share workspace files, credential stores or migration paths.

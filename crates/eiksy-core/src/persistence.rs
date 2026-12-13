@@ -1,7 +1,7 @@
 //! Versioned persistence for non-secret Rust workspace data.
 //!
-//! The store is separate from the legacy Go files and never contains
-//! credentials, AI conversations, or secure-storage material.
+//! The workspace is owned by the Rust application. It contains profile metadata
+//! and ordinary settings only; credentials and AI conversations live elsewhere.
 
 use crate::{sessions::SessionProfile, settings::AppSettings};
 use serde::{Deserialize, Serialize};
@@ -31,9 +31,7 @@ impl std::fmt::Display for PersistenceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Io(message) => write!(f, "workspace storage I/O error: {message}"),
-            Self::InvalidJson(message) => {
-                write!(f, "workspace file is invalid JSON: {message}")
-            }
+            Self::InvalidJson(message) => write!(f, "workspace file is invalid JSON: {message}"),
             Self::InvalidData(message) => {
                 write!(f, "workspace data validation failed: {message}")
             }
@@ -51,7 +49,7 @@ impl std::fmt::Display for PersistenceError {
 impl std::error::Error for PersistenceError {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 pub struct WorkspaceDocument {
     pub schema_version: u32,
     pub sessions: Vec<SessionProfile>,
@@ -59,8 +57,7 @@ pub struct WorkspaceDocument {
 }
 
 impl WorkspaceDocument {
-    pub fn new(sessions: Vec<SessionProfile>, mut settings: AppSettings) -> Self {
-        settings.apply_legacy_defaults();
+    pub fn new(sessions: Vec<SessionProfile>, settings: AppSettings) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
             sessions,
@@ -345,7 +342,7 @@ mod tests {
         fs::create_dir_all(&directory).unwrap();
         fs::write(
             directory.join(FILE_NAME),
-            r#"{"schemaVersion":99,"sessions":[],"settings":{}}"#,
+            r#"{"schema_version":99,"sessions":[],"settings":{}}"#,
         )
         .unwrap();
         assert!(matches!(
@@ -356,15 +353,15 @@ mod tests {
     }
 
     #[test]
-    fn persisted_metadata_never_contains_legacy_secret_fields() {
+    fn persisted_metadata_never_contains_secret_fields() {
         let directory = temp_dir();
         let store =
             WorkspaceStore::create(&directory, vec![profile("safe")], AppSettings::default())
                 .unwrap();
         let raw = fs::read_to_string(store.file_path()).unwrap();
         assert!(!raw.contains("password"));
-        assert!(!raw.contains("vaultToken"));
-        assert!(!raw.contains("hasPassword"));
+        assert!(!raw.contains("vault_token"));
+        assert!(!raw.contains("has_password"));
         let _ = fs::remove_dir_all(directory);
     }
 }

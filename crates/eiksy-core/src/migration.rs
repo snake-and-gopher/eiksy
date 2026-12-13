@@ -90,11 +90,7 @@ pub fn inspect_legacy_directory(
     })
 }
 
-fn read_bounded(
-    path: &Path,
-    limit: u64,
-    label: &'static str,
-) -> Result<Vec<u8>, MigrationError> {
+fn read_bounded(path: &Path, limit: u64, label: &'static str) -> Result<Vec<u8>, MigrationError> {
     let file = File::open(path)
         .map_err(|error| MigrationError::Io(format!("{}: {error}", path.display())))?;
     let size = file

@@ -81,7 +81,9 @@ fn run_migration_command(args: Vec<String>) -> ExitCode {
                 preview.settings.port_forward_rules.len()
             );
             println!("\nRead-only preview completed. No files were changed.");
-            println!("Credentials, AI state and secure storage are not part of this migration slice.");
+            println!(
+                "Credentials, AI state and secure storage are not part of this migration slice."
+            );
             ExitCode::SUCCESS
         }
         Err(error) => {

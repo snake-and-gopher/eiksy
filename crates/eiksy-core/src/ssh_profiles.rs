@@ -22,7 +22,10 @@ impl std::fmt::Display for SshRouteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::MissingProfile(alias) => {
-                write!(f, "ProxyJump refers to an unknown imported profile: {alias}")
+                write!(
+                    f,
+                    "ProxyJump refers to an unknown imported profile: {alias}"
+                )
             }
             Self::InvalidJumpSpecification => {
                 write!(f, "ProxyJump must reference one imported host alias")
@@ -61,10 +64,7 @@ fn profile_from_entry(entry: SshConfigEntry) -> SessionProfile {
         options.insert(PROXY_JUMP_OPTION.to_owned(), proxy_jump);
     }
     if let Some(enabled) = entry.gssapi_authentication {
-        options.insert(
-            "ssh.gssapi_authentication".to_owned(),
-            enabled.to_string(),
-        );
+        options.insert("ssh.gssapi_authentication".to_owned(), enabled.to_string());
     }
     for (index, path) in entry.identity_files.into_iter().enumerate() {
         options.insert(
@@ -118,8 +118,7 @@ fn append_route(
             if jump.contains(',') {
                 return Err(SshRouteError::MultipleJumpHostsUnsupported);
             }
-            if jump.contains('@') || jump.contains(':') || jump.chars().any(char::is_whitespace)
-            {
+            if jump.contains('@') || jump.contains(':') || jump.chars().any(char::is_whitespace) {
                 return Err(SshRouteError::InvalidJumpSpecification);
             }
             let jump_profile = by_id
@@ -195,7 +194,11 @@ mod tests {
         let route = resolve_ssh_route(&target, &[bastion, inner, target.clone()]).unwrap();
         assert_eq!(
             route.profile_ids,
-            vec!["bastion".to_owned(), "inner".to_owned(), "target".to_owned()]
+            vec![
+                "bastion".to_owned(),
+                "inner".to_owned(),
+                "target".to_owned()
+            ]
         );
     }
 

@@ -178,7 +178,7 @@ mod tests {
         fs::create_dir_all(&directory).unwrap();
         fs::write(
             directory.join("sessions.json"),
-            r#"[{"id":"same"},{"id":"same"}]"#,
+            r#"[{"id":"same","name":"One"},{"id":"same","name":"Two"}]"#,
         )
         .unwrap();
         fs::write(directory.join("settings.json"), "{}").unwrap();

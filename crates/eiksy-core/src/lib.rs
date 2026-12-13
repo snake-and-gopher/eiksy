@@ -7,6 +7,8 @@ pub mod settings;
 pub mod sftp;
 pub mod ssh_auth;
 pub mod ssh_config;
+pub mod ssh_connection;
+pub mod ssh_profiles;
 pub mod ssh_shell;
 pub mod ssh_transport;
 pub mod vault;

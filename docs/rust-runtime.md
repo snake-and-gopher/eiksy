@@ -30,7 +30,8 @@ UI layers must not own business logic, authorization, credential handling, trans
 - [x] Add cooperative background-operation primitives and an interactive SSH PTY worker.
 - [x] Parse common OpenSSH Host/User/HostName/Port/IdentityFile/ProxyJump/GSSAPI settings for import.
 - [x] Add bounded core SFTP operations and a crossterm SSH terminal adapter.
-- [ ] Connect imported profiles and ProxyJump routes to the authenticated transport.
+- [x] Convert imported OpenSSH aliases into native Rust profiles and resolve ProxyJump route plans.
+- [ ] Execute validated ProxyJump routes through a chained authenticated transport (direct fallback is explicitly forbidden).
 - [ ] Add native Kerberos/GSSAPI authentication (the current libssh2 build does not expose it).
 - [ ] Integrate profile selection, secure-store unlock and host-key approval into the CLI/TUI workflow.
 - [ ] Deliver a complete console workflow: sessions, terminal, files and command mode.
@@ -50,7 +51,7 @@ SSH credential resolution is documented in [ADR-0008](adr/0008-ssh-credential-re
 The SSH transport is documented in [ADR-0009](adr/0009-rust-ssh-transport.md). It verifies pinned host keys before authentication and returns unknown keys for explicit approval; changed keys are rejected. It uses a blocking transport, so application services must not run connection establishment on the TUI event loop.
 Background-operation and interactive-shell boundaries are documented in [ADR-0010](adr/0010-ssh-operation-runtime-and-shell.md). A shell owns its SSH channel on a dedicated worker thread. Its event stream contains terminal bytes and safe lifecycle events, never credentials or raw libssh2 errors. Cancellation is cooperative; blocking transport setup remains bounded by connection/I/O timeouts.
 The OpenSSH configuration parser is documented in [ADR-0011](adr/0011-openssh-config-import.md). It parses a deliberately bounded subset of config directives without executing commands or following Include files. ProxyJump and GSSAPI values are imported as metadata only until their transport implementations are available.
-SFTP and the local terminal adapter are documented in [ADR-0012](adr/0012-sftp-and-terminal-adapter.md). SFTP is bounded and exposes only safe errors; the crossterm adapter owns local terminal mode and translates keyboard/resize events without handling credentials or transport internals.
+SFTP and the local terminal adapter are documented in [ADR-0012](adr/0012-sftp-and-terminal-adapter.md). SFTP is bounded and exposes only safe errors; the crossterm adapter owns local terminal mode and translates keyboard/resize events without handling credentials or transport internals. Native OpenSSH profile import, ProxyJump route planning and the core connection orchestration boundary are documented in [ADR-0013](adr/0013-ssh-profile-import-and-connection-service.md). Imported identity-file paths remain metadata; no private-key material is imported. ProxyJump execution fails closed until the forwarding transport is implemented.
 
 ## Development
 Install the stable Rust toolchain (the repository pins the channel to stable).

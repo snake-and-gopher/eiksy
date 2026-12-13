@@ -3,7 +3,7 @@
 //! The workspace is owned by the Rust application. It contains profile metadata
 //! and ordinary settings only; credentials and AI conversations live elsewhere.
 
-use crate::{sessions::SessionProfile, settings::AppSettings};
+use crate::{sessions::SessionProfile, settings::AppSettings, ssh_auth::validate_ssh_profile};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -181,6 +181,13 @@ fn validate_document(document: &WorkspaceDocument) -> Result<(), PersistenceErro
                 "duplicate session id at index {index}"
             )));
         }
+        if session.protocol_id == "ssh" {
+            validate_ssh_profile(session).map_err(|error| {
+                PersistenceError::InvalidData(format!(
+                    "SSH authentication for session at index {index}: {error}"
+                ))
+            })?;
+        }
     }
     Ok(())
 }
@@ -349,6 +356,28 @@ mod tests {
             WorkspaceStore::open(&directory),
             Err(PersistenceError::UnsupportedVersion(99))
         ));
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn rejects_ssh_profiles_with_missing_secret_references() {
+        let directory = temp_dir();
+        let mut invalid = profile("ssh-prod");
+        invalid.protocol_id = "ssh".into();
+        invalid.authentication_method = crate::sessions::SshAuthenticationMethod::Password;
+        let result = WorkspaceStore::create(&directory, vec![invalid], AppSettings::default());
+        assert!(matches!(result, Err(PersistenceError::InvalidData(_))));
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn accepts_ssh_profiles_with_opaque_secret_references() {
+        let directory = temp_dir();
+        let mut valid = profile("ssh-prod");
+        valid.protocol_id = "ssh".into();
+        valid.authentication_method = crate::sessions::SshAuthenticationMethod::Password;
+        valid.secret_ref = Some("ssh:prod:password".into());
+        WorkspaceStore::create(&directory, vec![valid], AppSettings::default()).unwrap();
         let _ = fs::remove_dir_all(directory);
     }
 

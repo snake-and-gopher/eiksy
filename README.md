@@ -17,7 +17,7 @@
 
 ---
 
-## Rust migration
+## Rust runtime
 
 The next-generation runtime is being built in Rust. The console (ratatui + crossterm) is the primary product surface; the Tauri desktop app will be a second adapter over the same application services. The Rust runtime is a clean start: it owns a new workspace and secure-storage format, with no import or backward compatibility for Go/Wails data. The existing Go/Wails application remains independently usable while Rust reaches feature parity. See [ADR-0005](docs/adr/0005-rust-runtime-and-terminal-first-product.md) and the [Rust runtime plan](docs/rust-runtime.md).
 

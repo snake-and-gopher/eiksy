@@ -342,7 +342,7 @@ mod tests {
         fs::create_dir_all(&directory).unwrap();
         fs::write(
             directory.join(FILE_NAME),
-            r#"{"schemaVersion":99,"sessions":[],"settings":{}}"#,
+            r#"{"schema_version":99,"sessions":[],"settings":{}}"#,
         )
         .unwrap();
         assert!(matches!(
@@ -360,8 +360,8 @@ mod tests {
                 .unwrap();
         let raw = fs::read_to_string(store.file_path()).unwrap();
         assert!(!raw.contains("password"));
-        assert!(!raw.contains("vaultToken"));
-        assert!(!raw.contains("hasPassword"));
+        assert!(!raw.contains("vault_token"));
+        assert!(!raw.contains("has_password"));
         let _ = fs::remove_dir_all(directory);
     }
 }

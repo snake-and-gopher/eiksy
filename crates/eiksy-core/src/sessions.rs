@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 /// A saved connection profile. Authentication material is deliberately absent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct SessionProfile {
     pub id: String,
     pub name: String,
@@ -23,7 +23,7 @@ pub struct SessionProfile {
 
 /// Recent connection history, containing metadata only.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct HistoryEntry {
     pub profile_id: String,
     pub profile_name: String,
@@ -36,7 +36,7 @@ mod tests {
 
     #[test]
     fn session_profile_rejects_inline_credentials() {
-        let json = r#"{"id":"prod-1","name":"Production","protocolId":"ssh","host":"example.net","port":22,"username":"deploy","password":"must-not-be-stored"}"#;
+        let json = r#"{"id":"prod-1","name":"Production","protocol_id":"ssh","host":"example.net","port":22,"username":"deploy","password":"must-not-be-stored"}"#;
         assert!(serde_json::from_str::<SessionProfile>(json).is_err());
     }
 }

@@ -3,14 +3,14 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct WindowLayout {
     pub sidebar_width: u16,
     pub assistant_width: u16,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct WindowState {
     pub width: u32,
     pub height: u32,
@@ -21,7 +21,7 @@ pub struct WindowState {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct PortForwardRule {
     pub local_port: String,
     pub remote_host: String,
@@ -33,7 +33,7 @@ pub struct PortForwardRule {
 /// Settings safe to persist in the ordinary workspace document.
 /// Credentials and secret material belong in the dedicated secure-storage service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct AppSettings {
     pub theme: String,
     pub default_protocol: String,

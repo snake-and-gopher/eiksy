@@ -24,11 +24,16 @@ struct Directives {
 
 impl Directives {
     fn insert_first(&mut self, key: &str, value: String) {
-        self.values.entry(key.to_ascii_lowercase()).or_insert_with(|| vec![value]);
+        self.values
+            .entry(key.to_ascii_lowercase())
+            .or_insert_with(|| vec![value]);
     }
 
     fn append(&mut self, key: &str, value: String) {
-        self.values.entry(key.to_ascii_lowercase()).or_default().push(value);
+        self.values
+            .entry(key.to_ascii_lowercase())
+            .or_default()
+            .push(value);
     }
 
     fn first(&self, key: &str) -> Option<&str> {
@@ -64,19 +69,21 @@ pub fn parse_openssh_config(input: &str) -> Vec<SshConfigEntry> {
         if key.eq_ignore_ascii_case("Host") {
             let patterns = split_words(value);
             if !patterns.is_empty() {
-                blocks.push(HostBlock { patterns, directives: Directives::default() });
+                blocks.push(HostBlock {
+                    patterns,
+                    directives: Directives::default(),
+                });
                 current = Some(blocks.len() - 1);
                 ignore_until_host = false;
             }
             continue;
         }
-        if key.eq_ignore_ascii_case("Match") || key.eq_ignore_ascii_case("Include") {
-            // Match requires contextual evaluation; Include requires filesystem access.
+        if key.eq_ignore_ascii_case("Match") {
             current = None;
             ignore_until_host = true;
             continue;
         }
-        if ignore_until_host {
+        if key.eq_ignore_ascii_case("Include") || ignore_until_host {
             continue;
         }
         let key = key.to_ascii_lowercase();
@@ -89,7 +96,9 @@ pub fn parse_openssh_config(input: &str) -> Vec<SshConfigEntry> {
 
     let mut aliases = Vec::new();
     for pattern in blocks.iter().flat_map(|block| block.patterns.iter()) {
-        if !pattern.starts_with('!') && !pattern.contains('*') && !pattern.contains('?')
+        if !pattern.starts_with('!')
+            && !pattern.contains('*')
+            && !pattern.contains('?')
             && !aliases.contains(pattern)
         {
             aliases.push(pattern.clone());
@@ -122,7 +131,11 @@ fn add_directive(directives: &mut Directives, key: &str, raw_value: &str) {
 fn merge_first_values(target: &mut Directives, source: &Directives) {
     for (key, values) in &source.values {
         if key == "identityfile" {
-            target.values.entry(key.clone()).or_default().extend(values.iter().cloned());
+            target
+                .values
+                .entry(key.clone())
+                .or_default()
+                .extend(values.iter().cloned());
         } else if let Some(value) = values.first() {
             target.insert_first(key, value.clone());
         }
@@ -130,14 +143,25 @@ fn merge_first_values(target: &mut Directives, source: &Directives) {
 }
 
 fn entry_from_directives(alias: String, directives: Directives) -> SshConfigEntry {
-    let port = directives.first("port").and_then(|value| value.parse::<u16>().ok()).filter(|port| *port > 0);
-    let gssapi_authentication = directives.first("gssapiauthentication").and_then(parse_bool);
+    let port = directives
+        .first("port")
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|port| *port > 0);
+    let gssapi_authentication = directives
+        .first("gssapiauthentication")
+        .and_then(parse_bool);
     SshConfigEntry {
         alias,
         hostname: directives.first("hostname").map(str::to_owned),
         username: directives.first("user").map(str::to_owned),
         port,
-        identity_files: directives.values.get("identityfile").into_iter().flatten().map(PathBuf::from).collect(),
+        identity_files: directives
+            .values
+            .get("identityfile")
+            .into_iter()
+            .flatten()
+            .map(PathBuf::from)
+            .collect(),
         proxy_jump: directives.first("proxyjump").map(str::to_owned),
         gssapi_authentication,
     }
@@ -160,7 +184,11 @@ fn split_directive(line: &str) -> Option<(&str, &str)> {
 }
 
 fn split_words(value: &str) -> Vec<String> {
-    value.split_whitespace().map(unquote).filter(|word| !word.is_empty()).collect()
+    value
+        .split_whitespace()
+        .map(unquote)
+        .filter(|word| !word.is_empty())
+        .collect()
 }
 
 fn unquote(value: &str) -> String {
@@ -178,7 +206,9 @@ fn strip_comment(line: &str) -> &str {
 fn block_matches(patterns: &[String], alias: &str) -> bool {
     let mut positive_match = false;
     for pattern in patterns {
-        let (negative, pattern) = pattern.strip_prefix('!').map_or((false, pattern.as_str()), |value| (true, value));
+        let (negative, pattern) = pattern
+            .strip_prefix('!')
+            .map_or((false, pattern.as_str()), |value| (true, value));
         if wildcard_match(pattern, alias) {
             if negative {
                 return false;
@@ -221,7 +251,8 @@ mod tests {
 
     #[test]
     fn imports_common_host_settings_and_preserves_alias() {
-        let entries = parse_openssh_config(r#"
+        let entries = parse_openssh_config(
+            r#"
 Host production
   HostName prod.example.net
   User deploy
@@ -229,7 +260,8 @@ Host production
   IdentityFile ~/.ssh/prod_ed25519
   ProxyJump bastion
   GSSAPIAuthentication yes
-"#);
+"#,
+        );
         assert_eq!(entries.len(), 1);
         let entry = &entries[0];
         assert_eq!(entry.alias, "production");
@@ -238,12 +270,16 @@ Host production
         assert_eq!(entry.port, Some(2222));
         assert_eq!(entry.proxy_jump.as_deref(), Some("bastion"));
         assert_eq!(entry.gssapi_authentication, Some(true));
-        assert_eq!(entry.identity_files, vec![PathBuf::from("~/.ssh/prod_ed25519")]);
+        assert_eq!(
+            entry.identity_files,
+            vec![PathBuf::from("~/.ssh/prod_ed25519")]
+        );
     }
 
     #[test]
     fn wildcard_blocks_apply_to_concrete_aliases_and_negations_exclude() {
-        let entries = parse_openssh_config(r#"
+        let entries = parse_openssh_config(
+            r#"
 Host prod-a
 Host *
   User default-user
@@ -253,24 +289,33 @@ Host !prod-test prod-*
   Port 2200
 Host prod-test
   HostName test.example.net
-"#);
-        let prod = entries.iter().find(|entry| entry.alias == "prod-a").unwrap();
+"#,
+        );
+        let prod = entries
+            .iter()
+            .find(|entry| entry.alias == "prod-a")
+            .unwrap();
         assert_eq!(prod.username.as_deref(), Some("default-user"));
         assert_eq!(prod.port, Some(2200));
-        let test = entries.iter().find(|entry| entry.alias == "prod-test").unwrap();
+        let test = entries
+            .iter()
+            .find(|entry| entry.alias == "prod-test")
+            .unwrap();
         assert_eq!(test.username.as_deref(), Some("default-user"));
         assert_eq!(test.port, None);
     }
 
     #[test]
     fn first_scalar_value_wins_but_identity_files_accumulate() {
-        let entries = parse_openssh_config(r#"
+        let entries = parse_openssh_config(
+            r#"
 Host node
   User first
   User second
   IdentityFile first.key
   IdentityFile second.key
-"#);
+"#,
+        );
         assert_eq!(entries[0].username.as_deref(), Some("first"));
         assert_eq!(entries[0].identity_files.len(), 2);
     }

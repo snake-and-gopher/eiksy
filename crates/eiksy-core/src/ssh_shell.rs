@@ -80,7 +80,13 @@ impl SshShellHandle {
         let worker = thread::Builder::new()
             .name("eiksy-ssh-shell".into())
             .spawn(move || {
-                run_shell(connection, terminal_size, command_rx, event_tx, worker_shutdown)
+                run_shell(
+                    connection,
+                    terminal_size,
+                    command_rx,
+                    event_tx,
+                    worker_shutdown,
+                )
             })
             .map_err(|_| SshShellError::Transport)?;
 
@@ -108,10 +114,12 @@ impl SshShellHandle {
     }
 
     fn try_send(&self, command: Command) -> Result<(), SshShellError> {
-        self.commands.try_send(command).map_err(|error| match error {
-            TrySendError::Full(_) => SshShellError::CommandQueueFull,
-            TrySendError::Disconnected(_) => SshShellError::InputClosed,
-        })
+        self.commands
+            .try_send(command)
+            .map_err(|error| match error {
+                TrySendError::Full(_) => SshShellError::CommandQueueFull,
+                TrySendError::Disconnected(_) => SshShellError::InputClosed,
+            })
     }
 
     pub fn events(&self) -> &Receiver<SshShellEvent> {
@@ -158,7 +166,11 @@ fn run_shell(
         }
     };
     if channel
-        .request_pty("xterm-256color", None, Some((size.columns, size.rows, 0, 0)))
+        .request_pty(
+            "xterm-256color",
+            None,
+            Some((size.columns, size.rows, 0, 0)),
+        )
         .is_err()
     {
         let _ = events.send(SshShellEvent::Failed(SshShellError::PtyRequest));
@@ -262,13 +274,26 @@ mod tests {
 
     #[test]
     fn terminal_dimensions_must_be_nonzero_and_bounded() {
-        assert!(TerminalSize { columns: 80, rows: 24 }.validate().is_ok());
+        assert!(TerminalSize {
+            columns: 80,
+            rows: 24
+        }
+        .validate()
+        .is_ok());
         assert_eq!(
-            TerminalSize { columns: 0, rows: 24 }.validate(),
+            TerminalSize {
+                columns: 0,
+                rows: 24
+            }
+            .validate(),
             Err(SshShellError::InvalidTerminalSize)
         );
         assert_eq!(
-            TerminalSize { columns: 80, rows: 70_000 }.validate(),
+            TerminalSize {
+                columns: 80,
+                rows: 70_000
+            }
+            .validate(),
             Err(SshShellError::InvalidTerminalSize)
         );
     }

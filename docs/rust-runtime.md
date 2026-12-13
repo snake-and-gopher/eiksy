@@ -1,29 +1,62 @@
 # Rust runtime
 
-The Rust runtime is the long-term implementation target. The existing Go/Wails application remains the production runtime until the Rust implementation reaches tested feature parity and release acceptance.
+The permanent architecture decision is [ADR-0005](adr/0005-rust-runtime-and-terminal-first-product.md).
+
+## Product direction
+
+Eiksy is being rebuilt as a native Rust application. This is a clean start, not a compatibility port:
+
+- No import from the Go/Wails application's files or databases.
+- No support for the Go secure-storage envelope or its keyring identifiers.
+- No automatic conversion, dual writes, compatibility shims or rollback to the old data format.
+- The Rust runtime owns a new workspace and a newly designed secure-storage format.
+- Existing Go releases remain usable as a separate application while Rust capabilities are developed. They do not share mutable state with Rust.
+
+The Rust workspace starts empty. Users configure connection profiles, settings and credentials in the Rust application.
 
 ## Architecture
 
-- `eiksy-core` owns domain models, application services, persistence, security policy, and integrations.
-- `eiksy-cli` provides command-line entry points.
-- `eiksy-tui` provides the terminal interface using ratatui and crossterm.
-- Tauri is a thin desktop adapter over the same core services.
-- The console application is the complete product; desktop UI is an additional presentation layer.
+Build one complete Rust application core and make every interface a client of it. The console is the first complete client; Tauri desktop follows on the same services.
 
-## Data boundaries
+    crates/
+      eiksy-core/  # domain models, application services and security boundaries
+      eiksy-cli/   # process entry point and scriptable commands
+      eiksy-tui/   # ratatui + crossterm presentation
+      eiksy-desktop/ # future Tauri adapter
 
-- Rust owns an independent data format and storage namespace.
-- Workspace metadata is stored separately from encrypted secrets.
-- Secrets never enter ordinary settings, workspace/session serialization, logs, audit records, or AI context.
-- No Go/Wails data import, key reuse, dual-write, or fallback is supported.
+UI layers must not own business logic, authorization, credential handling, transport internals or command policy. CLI/TUI and desktop call the same Rust application services.
 
 ## Implementation phases
 
-1. Rust workspace and core contracts.
-2. Native encrypted secret storage using the OS credential store.
-3. Explicit secure-storage initialize/unlock/lock/reset lifecycle.
-4. SSH credential references and session authentication.
-5. Shared application services and terminal-first workflows.
-6. Tauri desktop adapter and release acceptance.
+- [x] Establish Cargo workspace, core error contract, CLI entry point and ratatui/crossterm TUI shell.
+- [x] Define native session/settings models and a versioned Rust-owned workspace document.
+- [x] Design and implement the first Rust-native encrypted secret-store foundation and OS keyring adapter.
+- [x] Add the core secure-store lifecycle (initialize, unlock, lock and explicit reset).
+- [ ] Add SSH credential references and session-authentication integration.
+- [ ] Port SSH authentication, SSH config import, ProxyJump, Kerberos and session lifecycle.
+- [ ] Port SFTP and remote file operations.
+- [ ] Deliver a complete console workflow: sessions, terminal, files and command mode.
+- [ ] Port AI providers, conversation state, tools, policy, approval and audit.
+- [ ] Build the Tauri desktop adapter over the same application services.
+- [ ] Demonstrate feature parity, cross-platform acceptance and release readiness; retire the Go/Wails runtime.
 
-Vault and KeePass remain external credential providers. The local encrypted store is not a replacement for them.
+## Workspace data
+
+The Rust application stores non-secret profile metadata and settings in its own versioned workspace.json. Secret values are not accepted by workspace models and must be stored through the dedicated secure-storage service.
+
+The workspace writer uses atomic replacement, bounded reads, schema validation and restrictive Unix directory permissions. Schema versions describe the Rust format only; they are not migration hooks for the Go application.
+
+## Secure storage
+
+The encrypted-store primitive is documented in [ADR-0006](adr/0006-rust-native-secure-storage.md). It stores encrypted records in secrets.v1 and stores the independent random encryption key in the operating-system credential store. It fails closed when the OS credential store is unavailable.
+
+The lifecycle manager is documented in [ADR-0007](adr/0007-secure-storage-lifecycle.md). It owns initialize, unlock, lock and destructive reset behavior for CLI/TUI and Tauri. Recovery and backup are not implemented; reset requires an explicit confirmation phrase and permanently discards local secrets.
+
+## Development
+
+Install the stable Rust toolchain (the repository pins the channel to stable).
+
+    cargo fmt --all -- --check
+    cargo test --workspace
+
+The Go/Wails application remains independently buildable during Rust development. The two applications do not share workspace files, credential stores or migration paths.

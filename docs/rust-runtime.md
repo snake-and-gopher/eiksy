@@ -33,7 +33,8 @@ UI layers must not own business logic, authorization, credential handling, trans
 - [x] Design and implement the first Rust-native encrypted secret-store foundation and OS keyring adapter.
 - [x] Add the core secure-store lifecycle (initialize, unlock, lock and explicit reset).
 - [x] Add SSH credential references and secure resolution at the session connection boundary.
-- [ ] Implement the SSH transport and authenticate remote sessions.
+- [x] Implement SSH transport, host-key verification and password/key/agent authentication.
+- [ ] Add interactive SSH shell channels, terminal resize and cancellation.
 - [ ] Port SSH config import, ProxyJump, Kerberos and session lifecycle.
 - [ ] Port SFTP and remote file operations.
 - [ ] Deliver a complete console workflow: sessions, terminal, files and command mode.
@@ -55,7 +56,9 @@ The encrypted-store primitive is documented in [ADR-0006](adr/0006-rust-native-s
 
 The lifecycle manager is documented in [ADR-0007](adr/0007-secure-storage-lifecycle.md). It owns initialize, unlock, lock and destructive reset behavior for CLI/TUI and Tauri. Recovery and backup are not implemented; reset requires an explicit confirmation phrase and permanently discards local secrets.
 
-SSH credential resolution is documented in [ADR-0008](adr/0008-ssh-credential-references.md). Resolved authentication material is held in zeroizing buffers, is not Clone/Debug/Serialize, and is not retained in profile or workspace state. The resolver prepares credentials for the transport adapter; it does not perform network authentication yet.
+SSH credential resolution is documented in [ADR-0008](adr/0008-ssh-credential-references.md). Resolved authentication material is held in zeroizing buffers, is not Clone/Debug/Serialize, and is not retained in profile or workspace state.
+
+The SSH transport is documented in [ADR-0009](adr/0009-rust-ssh-transport.md). It verifies pinned host keys before authentication and returns unknown keys for explicit approval; changed keys are rejected. It uses a blocking transport, so application services must not run connection establishment on the TUI event loop.
 
 ## Development
 
@@ -63,5 +66,3 @@ Install the stable Rust toolchain (the repository pins the channel to stable).
 
     cargo fmt --all -- --check
     cargo test --workspace
-
-The Go/Wails application remains independently buildable during Rust development. The two applications do not share workspace files, credential stores or migration paths.

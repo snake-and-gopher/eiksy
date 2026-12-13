@@ -1,0 +1,442 @@
+//! Native SSH connection establishment with strict host-key verification.
+//!
+//! Unknown host keys are returned as observations for explicit user approval.
+//! A changed key is always rejected; this module never silently trusts a server.
+
+use crate::{
+    sessions::{SessionProfile, SshAuthenticationMethod},
+    ssh_auth::{validate_ssh_profile, ResolvedSshAuthentication, SshAuthenticationError},
+};
+use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine as _};
+use ssh2::{CheckResult, HashType, HostKeyType, KnownHostFileKind, Session};
+use std::{
+    fmt, fs,
+    net::{TcpStream, ToSocketAddrs},
+    path::{Path, PathBuf},
+    str,
+    time::Duration,
+};
+
+/// An observed server identity that may be pinned only after explicit approval.
+///
+/// The raw host key is intentionally private and this value is not serializable.
+pub struct HostKeyObservation {
+    host: String,
+    port: u16,
+    key: Vec<u8>,
+    key_type: HostKeyType,
+    fingerprint: String,
+}
+
+impl HostKeyObservation {
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// OpenSSH-style SHA-256 fingerprint (base64 without padding).
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
+}
+
+impl fmt::Debug for HostKeyObservation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HostKeyObservation")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("fingerprint", &self.fingerprint)
+            .finish_non_exhaustive()
+    }
+}
+
+pub enum SshTransportError {
+    InvalidProfile(&'static str),
+    Network,
+    Handshake,
+    KnownHostsUnavailable,
+    HostKeyVerificationFailed,
+    HostKeyTrustRequired(HostKeyObservation),
+    HostKeyChanged { fingerprint: String },
+    AuthenticationFailed,
+    InvalidCredentialEncoding,
+    InvalidTimeout,
+}
+
+impl fmt::Debug for SshTransportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::HostKeyTrustRequired(observation) => f
+                .debug_tuple("HostKeyTrustRequired")
+                .field(observation)
+                .finish(),
+            _ => fmt::Display::fmt(self, f),
+        }
+    }
+}
+
+impl fmt::Display for SshTransportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidProfile(reason) => write!(f, "invalid SSH profile: {reason}"),
+            Self::Network => write!(f, "SSH network connection failed"),
+            Self::Handshake => write!(f, "SSH protocol handshake failed"),
+            Self::KnownHostsUnavailable => write!(f, "SSH known-hosts store is unavailable"),
+            Self::HostKeyVerificationFailed => write!(f, "SSH host-key verification failed"),
+            Self::HostKeyTrustRequired(observation) => write!(
+                f,
+                "SSH host key requires explicit approval: {}",
+                observation.fingerprint
+            ),
+            Self::HostKeyChanged { fingerprint } => {
+                write!(
+                    f,
+                    "SSH host key changed; presented fingerprint: {fingerprint}"
+                )
+            }
+            Self::AuthenticationFailed => write!(f, "SSH authentication failed"),
+            Self::InvalidCredentialEncoding => {
+                write!(f, "SSH credentials must contain valid UTF-8 text")
+            }
+            Self::InvalidTimeout => write!(f, "SSH timeouts must be greater than zero"),
+        }
+    }
+}
+
+impl std::error::Error for SshTransportError {}
+
+/// Application-owned path for OpenSSH-format host pins.
+#[derive(Debug, Clone)]
+pub struct KnownHostsStore {
+    path: PathBuf,
+}
+
+impl KnownHostsStore {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    /// Persist a previously observed key after the user has explicitly approved it.
+    /// A key that conflicts with an existing pin cannot be replaced through this API.
+    pub fn trust(&self, observation: HostKeyObservation) -> Result<(), SshTransportError> {
+        let session = Session::new().map_err(|_| SshTransportError::KnownHostsUnavailable)?;
+        let mut known_hosts = session
+            .known_hosts()
+            .map_err(|_| SshTransportError::KnownHostsUnavailable)?;
+        read_known_hosts(&mut known_hosts, &self.path)?;
+
+        match known_hosts.check_port(&observation.host, observation.port, &observation.key) {
+            CheckResult::Match => return Ok(()),
+            CheckResult::Mismatch => {
+                return Err(SshTransportError::HostKeyChanged {
+                    fingerprint: observation.fingerprint,
+                });
+            }
+            CheckResult::Failure => return Err(SshTransportError::KnownHostsUnavailable),
+            CheckResult::NotFound => {}
+        }
+
+        let host_entry = known_hosts_entry(&observation.host, observation.port);
+        known_hosts
+            .add(
+                &host_entry,
+                &observation.key,
+                "Eiksy",
+                observation.key_type.into(),
+            )
+            .map_err(|_| SshTransportError::KnownHostsUnavailable)?;
+
+        let parent = self
+            .path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent).map_err(|_| SshTransportError::KnownHostsUnavailable)?;
+        set_private_directory_permissions(parent)?;
+        known_hosts
+            .write_file(&self.path, KnownHostFileKind::OpenSSH)
+            .map_err(|_| SshTransportError::KnownHostsUnavailable)?;
+        set_private_file_permissions(&self.path)?;
+        Ok(())
+    }
+
+    fn verify(&self, session: &Session, host: &str, port: u16) -> Result<(), SshTransportError> {
+        let (key, key_type) = session
+            .host_key()
+            .ok_or(SshTransportError::HostKeyVerificationFailed)?;
+        let mut known_hosts = session
+            .known_hosts()
+            .map_err(|_| SshTransportError::KnownHostsUnavailable)?;
+        read_known_hosts(&mut known_hosts, &self.path)?;
+
+        match known_hosts.check_port(host, port, key) {
+            CheckResult::Match => Ok(()),
+            CheckResult::Mismatch => Err(SshTransportError::HostKeyChanged {
+                fingerprint: fingerprint(session)?,
+            }),
+            CheckResult::Failure => Err(SshTransportError::KnownHostsUnavailable),
+            CheckResult::NotFound => {
+                let observation = HostKeyObservation {
+                    host: host.to_owned(),
+                    port,
+                    key: key.to_vec(),
+                    key_type,
+                    fingerprint: fingerprint(session)?,
+                };
+                Err(SshTransportError::HostKeyTrustRequired(observation))
+            }
+        }
+    }
+}
+
+fn read_known_hosts(
+    known_hosts: &mut ssh2::KnownHosts,
+    path: &Path,
+) -> Result<(), SshTransportError> {
+    if path.exists() {
+        known_hosts
+            .read_file(path, KnownHostFileKind::OpenSSH)
+            .map_err(|_| SshTransportError::KnownHostsUnavailable)?;
+    }
+    Ok(())
+}
+
+fn known_hosts_entry(host: &str, port: u16) -> String {
+    if port == 22 {
+        host.to_owned()
+    } else {
+        format!("[{host}]:{port}")
+    }
+}
+
+fn fingerprint(session: &Session) -> Result<String, SshTransportError> {
+    let digest = session
+        .host_key_hash(HashType::Sha256)
+        .ok_or(SshTransportError::HostKeyVerificationFailed)?;
+    Ok(format!("SHA256:{}", STANDARD_NO_PAD.encode(digest)))
+}
+
+#[cfg(unix)]
+fn set_private_directory_permissions(path: &Path) -> Result<(), SshTransportError> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+        .map_err(|_| SshTransportError::KnownHostsUnavailable)
+}
+
+#[cfg(not(unix))]
+fn set_private_directory_permissions(_path: &Path) -> Result<(), SshTransportError> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn set_private_file_permissions(path: &Path) -> Result<(), SshTransportError> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+        .map_err(|_| SshTransportError::KnownHostsUnavailable)
+}
+
+#[cfg(not(unix))]
+fn set_private_file_permissions(_path: &Path) -> Result<(), SshTransportError> {
+    Ok(())
+}
+
+/// An authenticated SSH connection. It owns the socket and libssh2 session.
+pub struct AuthenticatedSshSession {
+    session: Session,
+    host: String,
+    port: u16,
+}
+
+impl AuthenticatedSshSession {
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+}
+
+/// Blocking SSH transport used by the shared Rust core (CLI/TUI and Tauri).
+pub struct SshTransport;
+
+impl SshTransport {
+    /// Connect and authenticate. Unknown host keys stop before credentials are used.
+    pub fn connect(
+        profile: &SessionProfile,
+        authentication: &ResolvedSshAuthentication,
+        known_hosts: &KnownHostsStore,
+        connect_timeout: Duration,
+        io_timeout: Duration,
+    ) -> Result<AuthenticatedSshSession, SshTransportError> {
+        validate_ssh_profile(profile).map_err(|error: SshAuthenticationError| match error {
+            SshAuthenticationError::UnsupportedProtocol => {
+                SshTransportError::InvalidProfile("protocol must be SSH")
+            }
+            SshAuthenticationError::InvalidProfile(reason) => {
+                SshTransportError::InvalidProfile(reason)
+            }
+            SshAuthenticationError::Storage(_) => {
+                SshTransportError::InvalidProfile("credentials were not resolved")
+            }
+        })?;
+        validate_authentication_mode(profile.authentication_method, authentication)?;
+        if profile.host.trim().is_empty() || profile.username.trim().is_empty() || profile.port == 0
+        {
+            return Err(SshTransportError::InvalidProfile(
+                "host, username and port are required",
+            ));
+        }
+        if connect_timeout.is_zero() || io_timeout.is_zero() {
+            return Err(SshTransportError::InvalidTimeout);
+        }
+
+        let host = profile.host.trim_start_matches('[').trim_end_matches(']');
+        let address = if host.contains(':') {
+            format!("[{host}]:{}", profile.port)
+        } else {
+            format!("{host}:{}", profile.port)
+        };
+        let addresses = address
+            .to_socket_addrs()
+            .map_err(|_| SshTransportError::Network)?;
+        let mut stream = None;
+        for address in addresses {
+            if let Ok(socket) = TcpStream::connect_timeout(&address, connect_timeout) {
+                stream = Some(socket);
+                break;
+            }
+        }
+        let stream = stream.ok_or(SshTransportError::Network)?;
+        stream
+            .set_read_timeout(Some(io_timeout))
+            .and_then(|_| stream.set_write_timeout(Some(io_timeout)))
+            .and_then(|_| stream.set_nodelay(true))
+            .map_err(|_| SshTransportError::Network)?;
+
+        let mut session = Session::new().map_err(|_| SshTransportError::Handshake)?;
+        session.set_timeout(io_timeout.as_millis().min(u32::MAX as u128) as u32);
+        session.set_tcp_stream(stream);
+        session
+            .handshake()
+            .map_err(|_| SshTransportError::Handshake)?;
+
+        // Verify the server before handing any credential material to libssh2.
+        known_hosts.verify(&session, host, profile.port)?;
+        authenticate(&session, &profile.username, authentication)?;
+
+        if !session.authenticated() {
+            return Err(SshTransportError::AuthenticationFailed);
+        }
+
+        Ok(AuthenticatedSshSession {
+            session,
+            host: host.to_owned(),
+            port: profile.port,
+        })
+    }
+}
+
+fn validate_authentication_mode(
+    method: SshAuthenticationMethod,
+    authentication: &ResolvedSshAuthentication,
+) -> Result<(), SshTransportError> {
+    let matches = matches!(
+        (method, authentication),
+        (
+            SshAuthenticationMethod::Agent,
+            ResolvedSshAuthentication::Agent
+        ) | (
+            SshAuthenticationMethod::Password,
+            ResolvedSshAuthentication::Password { .. }
+        ) | (
+            SshAuthenticationMethod::PrivateKey,
+            ResolvedSshAuthentication::PrivateKey { .. }
+        )
+    );
+    if matches {
+        Ok(())
+    } else {
+        Err(SshTransportError::InvalidProfile(
+            "resolved credentials do not match the profile authentication method",
+        ))
+    }
+}
+
+fn authenticate(
+    session: &Session,
+    username: &str,
+    authentication: &ResolvedSshAuthentication,
+) -> Result<(), SshTransportError> {
+    match authentication {
+        ResolvedSshAuthentication::Agent => session.userauth_agent(username),
+        ResolvedSshAuthentication::Password { .. } => {
+            let password = authentication
+                .password_bytes()
+                .ok_or(SshTransportError::AuthenticationFailed)?;
+            let password = str::from_utf8(password)
+                .map_err(|_| SshTransportError::InvalidCredentialEncoding)?;
+            session.userauth_password(username, password)
+        }
+        ResolvedSshAuthentication::PrivateKey { .. } => {
+            let private_key = authentication
+                .private_key_bytes()
+                .ok_or(SshTransportError::AuthenticationFailed)?;
+            let private_key = str::from_utf8(private_key)
+                .map_err(|_| SshTransportError::InvalidCredentialEncoding)?;
+            let passphrase = authentication
+                .private_key_passphrase_bytes()
+                .map(str::from_utf8)
+                .transpose()
+                .map_err(|_| SshTransportError::InvalidCredentialEncoding)?;
+            session.userauth_pubkey_memory(username, None, private_key, passphrase)
+        }
+    }
+    .map_err(|_| SshTransportError::AuthenticationFailed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_default_ports_use_openssh_host_entry_syntax() {
+        assert_eq!(known_hosts_entry("example.net", 22), "example.net");
+        assert_eq!(known_hosts_entry("example.net", 2222), "[example.net]:2222");
+        assert_eq!(known_hosts_entry("2001:db8::1", 2222), "[2001:db8::1]:2222");
+    }
+
+    #[test]
+    fn host_fingerprint_uses_openssh_sha256_prefix() {
+        let encoded = STANDARD_NO_PAD.encode([0_u8; 32]);
+        assert_eq!(format!("SHA256:{encoded}").len(), 50);
+        assert!(encoded.ends_with("AAAA"));
+    }
+
+    #[test]
+    fn resolved_credentials_must_match_the_profile_method() {
+        assert!(validate_authentication_mode(
+            SshAuthenticationMethod::Agent,
+            &ResolvedSshAuthentication::Agent
+        )
+        .is_ok());
+        assert!(validate_authentication_mode(
+            SshAuthenticationMethod::Password,
+            &ResolvedSshAuthentication::Agent
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn transport_errors_never_include_credentials() {
+        let error = SshTransportError::AuthenticationFailed;
+        assert_eq!(error.to_string(), "SSH authentication failed");
+    }
+}

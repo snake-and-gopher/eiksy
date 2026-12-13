@@ -13,3 +13,5 @@ chacha20poly1305 = "0.10"
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
 rand = "0.8"
 zeroize = "1.8"
+ssh2 = { version = "0.9.7", features = ["vendored-openssl"] }
+base64 = "0.22"

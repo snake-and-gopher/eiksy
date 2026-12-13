@@ -154,7 +154,7 @@ impl<K: MasterKeyProvider> EncryptedSecretStore<K> {
     /// Open an existing store. Missing OS key material is a hard failure.
     pub fn open(directory: impl AsRef<Path>, key_provider: K) -> Result<Self, SecureStorageError> {
         let path = directory.as_ref().join(STORE_FILE);
-        let mut file = File::open(&path).map_err(|e| {
+        let file = File::open(&path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 SecureStorageError::StoreNotFound
             } else {

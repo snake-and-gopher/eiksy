@@ -1,6 +1,7 @@
 //! Shared, UI-independent Eiksy contracts and application capabilities.
 
 pub mod persistence;
+pub mod secure_storage;
 pub mod sessions;
 pub mod settings;
 
@@ -15,19 +16,12 @@ impl std::fmt::Display for EiksyError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidInput(message) => write!(formatter, "invalid input: {message}"),
-            Self::NotAvailable(capability) => {
-                write!(
-                    formatter,
-                    "{capability} is not available in the Rust runtime yet"
-                )
-            }
+            Self::NotAvailable(capability) => write!(formatter, "{capability} is not available in the Rust runtime yet"),
         }
     }
 }
 
 impl std::error::Error for EiksyError {}
-
-/// Result type used by Eiksy core and application services.
 pub type Result<T> = std::result::Result<T, EiksyError>;
 
 #[cfg(test)]
@@ -36,13 +30,7 @@ mod tests {
 
     #[test]
     fn errors_have_user_facing_messages() {
-        assert_eq!(
-            EiksyError::InvalidInput("empty host".into()).to_string(),
-            "invalid input: empty host"
-        );
-        assert_eq!(
-            EiksyError::NotAvailable("SSH").to_string(),
-            "SSH is not available in the Rust runtime yet"
-        );
+        assert_eq!(EiksyError::InvalidInput("empty host".into()).to_string(), "invalid input: empty host");
+        assert_eq!(EiksyError::NotAvailable("SSH").to_string(), "SSH is not available in the Rust runtime yet");
     }
 }

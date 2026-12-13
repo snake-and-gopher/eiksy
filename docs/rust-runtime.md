@@ -30,7 +30,9 @@ UI layers must not own business logic, authorization, credential handling, trans
 
 - [x] Establish Cargo workspace, core error contract, CLI entry point and ratatui/crossterm TUI shell.
 - [x] Define native session/settings models and a versioned Rust-owned workspace document.
-- [ ] Design and implement Rust-native secure storage and OS credential integration; no Go-format compatibility.
+- [x] Design and implement the first Rust-native encrypted secret-store foundation and OS keyring adapter.
+- [ ] Add a user-facing secure-store lifecycle (initialize, unlock/lock, reset and recovery policy).
+- [ ] Add SSH credential references and session-authentication integration.
 - [ ] Port SSH authentication, SSH config import, ProxyJump, Kerberos and session lifecycle.
 - [ ] Port SFTP and remote file operations.
 - [ ] Deliver a complete console workflow: sessions, terminal, files and command mode.
@@ -40,9 +42,13 @@ UI layers must not own business logic, authorization, credential handling, trans
 
 ## Workspace data
 
-The Rust application stores non-secret profile metadata and settings in its own versioned `workspace.json`. Secret values are not accepted by the workspace models and must be stored through the dedicated secure-storage service once implemented.
+The Rust application stores non-secret profile metadata and settings in its own versioned workspace.json. Secret values are not accepted by workspace models and must be stored through the dedicated secure-storage service.
 
 The workspace writer uses atomic replacement, bounded reads, schema validation and restrictive Unix directory permissions. Schema versions describe the Rust format only; they are not migration hooks for the Go application.
+
+## Secure storage
+
+The initial implementation is documented in [ADR-0006](adr/0006-rust-native-secure-storage.md). It stores encrypted records in secrets.v1 and stores the independent random encryption key in the operating-system credential store. It fails closed when the OS credential store is unavailable. This is a core primitive, not yet a complete user-facing unlock/recovery workflow.
 
 ## Development
 

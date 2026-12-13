@@ -103,7 +103,10 @@ impl fmt::Display for SshTransportError {
                 write!(f, "SSH credentials must contain valid UTF-8 text")
             }
             Self::InvalidTimeout => write!(f, "SSH timeouts must be greater than zero"),
-            Self::ProxyJumpRequiresConnectionService => write!(f, "SSH profile uses ProxyJump; connect it through the core connection service"),
+            Self::ProxyJumpRequiresConnectionService => write!(
+                f,
+                "SSH profile uses ProxyJump; connect it through the core connection service"
+            ),
         }
     }
 }

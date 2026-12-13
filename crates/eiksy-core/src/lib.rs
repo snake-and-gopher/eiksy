@@ -4,6 +4,7 @@ pub mod persistence;
 pub mod secure_storage;
 pub mod sessions;
 pub mod settings;
+pub mod vault;
 
 /// Errors returned by Eiksy core and application services.
 #[derive(Debug, Clone, PartialEq, Eq)]

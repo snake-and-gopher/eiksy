@@ -31,7 +31,7 @@ UI layers must not own business logic, authorization, credential handling, trans
 - [x] Establish Cargo workspace, core error contract, CLI entry point and ratatui/crossterm TUI shell.
 - [x] Define native session/settings models and a versioned Rust-owned workspace document.
 - [x] Design and implement the first Rust-native encrypted secret-store foundation and OS keyring adapter.
-- [ ] Add a user-facing secure-store lifecycle (initialize, unlock/lock, reset and recovery policy).
+- [x] Add the core secure-store lifecycle (initialize, unlock, lock and explicit reset).
 - [ ] Add SSH credential references and session-authentication integration.
 - [ ] Port SSH authentication, SSH config import, ProxyJump, Kerberos and session lifecycle.
 - [ ] Port SFTP and remote file operations.
@@ -48,7 +48,9 @@ The workspace writer uses atomic replacement, bounded reads, schema validation a
 
 ## Secure storage
 
-The initial implementation is documented in [ADR-0006](adr/0006-rust-native-secure-storage.md). It stores encrypted records in secrets.v1 and stores the independent random encryption key in the operating-system credential store. It fails closed when the OS credential store is unavailable. This is a core primitive, not yet a complete user-facing unlock/recovery workflow.
+The encrypted-store primitive is documented in [ADR-0006](adr/0006-rust-native-secure-storage.md). It stores encrypted records in secrets.v1 and stores the independent random encryption key in the operating-system credential store. It fails closed when the OS credential store is unavailable.
+
+The lifecycle manager is documented in [ADR-0007](adr/0007-secure-storage-lifecycle.md). It owns initialize, unlock, lock and destructive reset behavior for CLI/TUI and Tauri. Recovery and backup are not implemented; reset requires an explicit confirmation phrase and permanently discards local secrets.
 
 ## Development
 

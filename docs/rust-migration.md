@@ -13,7 +13,9 @@ Build one complete Rust application core and make every interface a client of it
 - [x] Add versioned Rust workspace persistence and an explicit, non-overwriting import of ordinary legacy metadata.
 - [x] Map the legacy Go secure-storage v1 cryptographic envelope in Rust (codec only; no database/keyring access or credential migration).
 - [x] Add shared Go/Rust golden vectors for wrapped master keys and encrypted secret records.
-- [ ] Define SQLite schema and OS keyring compatibility with explicit platform tests.
+- [x] Add a bounded, read-only SQLite adapter for fetching individual encrypted legacy secret envelopes.
+- [ ] Implement and verify OS keyring compatibility on Windows, macOS and Linux.
+- [ ] Connect the verified keyring and SQLite adapters to an explicit unlock/decrypt service.
 - [ ] Port secure storage and credential-provider boundaries.
 - [ ] Port SSH authentication, SSH config import, ProxyJump, Kerberos and session lifecycle.
 - [ ] Port SFTP and remote file operations.
@@ -44,7 +46,9 @@ The Go implementation currently uses:
 - A wrapped master-key record in the OS keyring under service eiksy, user master-key.
 - Encrypted secret envelopes in SQLite table secrets(name TEXT PRIMARY KEY, value TEXT NOT NULL).
 
-The Rust secure_storage module implements the cryptographic envelope only. Go and Rust tests share fixed golden vectors for both record types and the derived Argon2id key. The codec validates versions and input lengths, and uses zeroizing buffers for derived and unwrapped keys. It does not access the keyring, SQLite, filesystem, or user credentials. Do not treat this codec-only milestone as permission to migrate or rewrite secrets. Platform-specific keyring and database tests are required before enabling that path.
+The Rust secure-storage module implements the cryptographic envelope. Go and Rust tests share fixed golden vectors for both record types and the derived Argon2id key. The codec validates versions and input lengths, and uses zeroizing buffers for derived and unwrapped keys.
+
+The legacy SQLite adapter opens an existing database with SQLite READ_ONLY flags, validates the exact legacy table shape, and retrieves one encrypted value by key. It does not enumerate keys, create files, change schema, decrypt values, or write. Database and record sizes are bounded. This adapter is not yet connected to a keyring or unlock flow. Do not treat these compatibility components as permission to migrate or rewrite secrets.
 
 ## Workspace
 

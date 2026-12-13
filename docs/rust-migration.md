@@ -11,8 +11,9 @@ Build one complete Rust application core and make every interface a client of it
 - [x] Establish Cargo workspace, core error contract, CLI entry point and ratatui/crossterm TUI shell.
 - [x] Define secret-free Rust session/settings models and a read-only legacy JSON inspection path.
 - [x] Add versioned Rust workspace persistence and an explicit, non-overwriting import of ordinary legacy metadata.
-- [ ] Map remaining Go domain types and persisted AI/workspace state to Rust contracts.
-- [ ] Define and test secure-store/keyring compatibility before any credential migration.
+- [x] Map the legacy Go secure-storage v1 cryptographic envelope in Rust (codec only; no database/keyring access or credential migration).
+- [x] Add shared Go/Rust golden vectors for wrapped master keys and encrypted secret records.
+- [ ] Define SQLite schema and OS keyring compatibility with explicit platform tests.
 - [ ] Port secure storage and credential-provider boundaries.
 - [ ] Port SSH authentication, SSH config import, ProxyJump, Kerberos and session lifecycle.
 - [ ] Port SFTP and remote file operations.
@@ -31,7 +32,19 @@ Explicitly create a new Rust workspace from non-secret metadata:
 
     eiksy migrate import --from ~/.eiksy --to ~/.eiksy-rust
 
-The import reads only `sessions.json` and `settings.json`, applies legacy defaults, validates profile IDs and file sizes, and creates `workspace.json` with `schemaVersion: 1`. Creation refuses to overwrite an existing Rust workspace. The legacy directory is never modified. Passwords, tokens, passphrases, secret-presence flags, AI conversations and `secrets.db` are not imported; the OS keyring is never accessed.
+The import reads only sessions.json and settings.json, applies legacy defaults, validates profile IDs and file sizes, and creates workspace.json with schemaVersion: 1. Creation refuses to overwrite an existing Rust workspace. The legacy directory is never modified. Passwords, tokens, passphrases, secret-presence flags, AI conversations and secrets.db are not imported; the OS keyring is never accessed.
+
+## Legacy secure-storage v1 format
+
+The Go implementation currently uses:
+
+- Argon2id v1.3 to derive a 32-byte wrapping key (3 iterations, 64 MiB, 4 lanes, 16-byte salt).
+- XChaCha20-Poly1305 with a 24-byte nonce and no additional authenticated data.
+- Standard padded Base64 inside JSON records with version 1.
+- A wrapped master-key record in the OS keyring under service eiksy, user master-key.
+- Encrypted secret envelopes in SQLite table secrets(name TEXT PRIMARY KEY, value TEXT NOT NULL).
+
+The Rust secure_storage module implements the cryptographic envelope only. Go and Rust tests share fixed golden vectors for both record types and the derived Argon2id key. The codec validates versions and input lengths, and uses zeroizing buffers for derived and unwrapped keys. It does not access the keyring, SQLite, filesystem, or user credentials. Do not treat this codec-only milestone as permission to migrate or rewrite secrets. Platform-specific keyring and database tests are required before enabling that path.
 
 ## Workspace
 

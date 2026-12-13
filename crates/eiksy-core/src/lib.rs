@@ -2,6 +2,7 @@
 
 pub mod migration;
 pub mod persistence;
+pub mod secure_storage;
 pub mod sessions;
 pub mod settings;
 

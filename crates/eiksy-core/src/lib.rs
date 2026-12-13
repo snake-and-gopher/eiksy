@@ -1,6 +1,7 @@
 //! Shared, UI-independent Eiksy contracts and application capabilities.
 
 pub mod migration;
+pub mod persistence;
 pub mod sessions;
 pub mod settings;
 

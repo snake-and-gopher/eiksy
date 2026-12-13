@@ -36,8 +36,6 @@ pub struct MigrationPreview {
 #[serde(rename_all = "camelCase")]
 struct LegacySettingsFile {
     #[serde(flatten)] settings: AppSettings,
-    // AI state is deliberately outside this metadata migration slice.
-    #[serde(default)] ai_state: Option<serde_json::Value>,
 }
 
 /// Parse and validate legacy sessions.json and settings.json without modifying
@@ -53,7 +51,6 @@ pub fn inspect_legacy_directory(directory: impl AsRef<Path>) -> Result<Migration
     let legacy: LegacySettingsFile = serde_json::from_slice(&settings_bytes).map_err(|error| MigrationError::InvalidJson {
         file: "settings.json", message: error.to_string(),
     })?;
-    let _ = legacy.ai_state;
     Ok(MigrationPreview { source_directory: directory.to_path_buf(), sessions, settings: legacy.settings })
 }
 

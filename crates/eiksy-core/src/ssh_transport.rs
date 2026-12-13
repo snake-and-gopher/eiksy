@@ -321,7 +321,7 @@ impl SshTransport {
             .and_then(|_| stream.set_nodelay(true))
             .map_err(|_| SshTransportError::Network)?;
 
-        let session = Session::new().map_err(|_| SshTransportError::Handshake)?;
+        let mut session = Session::new().map_err(|_| SshTransportError::Handshake)?;
         session.set_timeout(io_timeout.as_millis().min(u32::MAX as u128) as u32);
         session.set_tcp_stream(stream);
         session

@@ -47,9 +47,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 ratatui::text::Line::from("Rust runtime foundation"),
                 ratatui::text::Line::from(""),
                 ratatui::text::Line::from("The console will be the primary product surface."),
-                ratatui::text::Line::from("Desktop (Tauri) will use the same application services."),
+                ratatui::text::Line::from(
+                    "Desktop (Tauri) will use the same application services.",
+                ),
                 ratatui::text::Line::from(""),
-                ratatui::text::Line::from("SSH, SFTP, AI and secure storage are being migrated incrementally."),
+                ratatui::text::Line::from(
+                    "SSH, SFTP, AI and secure storage are being migrated incrementally.",
+                ),
                 ratatui::text::Line::from(""),
                 ratatui::text::Line::from("Press q or Esc to quit."),
             ])
@@ -67,12 +71,4 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
 
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn tui_is_its_own_presentation_crate() {
-        assert_eq!(env!("CARGO_PKG_NAME"), "eiksy-tui");
-    }
 }

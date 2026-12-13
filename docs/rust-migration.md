@@ -1,6 +1,6 @@
 # Rust migration plan
 
-The permanent architecture decision is ADR-0005.
+The permanent architecture decision is [ADR-0005](adr/0005-rust-runtime-and-terminal-first-product.md).
 
 ## Guiding rule
 
@@ -9,8 +9,10 @@ Build one complete Rust application core and make every interface a client of it
 ## Phases
 
 - [x] Establish Cargo workspace, core error contract, CLI entry point and ratatui/crossterm TUI shell.
-- [ ] Map existing Go packages and persisted data to Rust domain/application boundaries.
-- [ ] Implement versioned configuration and data compatibility/migration.
+- [x] Define secret-free Rust session/settings models and a read-only legacy JSON inspection path.
+- [ ] Map remaining Go domain types and persisted AI/workspace state to Rust contracts.
+- [ ] Design versioned Rust persistence and a reversible import transaction for ordinary metadata.
+- [ ] Define and test secure-store/keyring compatibility before any credential migration.
 - [ ] Port secure storage and credential-provider boundaries.
 - [ ] Port SSH authentication, SSH config import, ProxyJump, Kerberos and session lifecycle.
 - [ ] Port SFTP and remote file operations.
@@ -18,6 +20,14 @@ Build one complete Rust application core and make every interface a client of it
 - [ ] Port AI providers, conversation state, tools, policy, approval and audit.
 - [ ] Build the Tauri desktop adapter over the same application services.
 - [ ] Demonstrate feature parity, cross-platform acceptance and rollback; then retire Go.
+
+## Legacy data inspection
+
+The first migration tool is deliberately read-only:
+
+    eiksy migrate inspect --from ~/.eiksy
+
+It reads only `sessions.json` and `settings.json`, applies file-size and profile-ID validation, and prints a metadata summary. It does not write Rust data, modify legacy files, open `secrets.db`, access the OS keyring, or import AI state. Passwords, tokens, passphrases and secret-presence flags are not part of the Rust metadata models.
 
 ## Workspace
 
@@ -34,7 +44,6 @@ Install the stable Rust toolchain (the repository pins the channel to stable).
 
     cargo fmt --all -- --check
     cargo test --workspace
-    cargo run -p eiksy-cli
-    cargo run -p eiksy-cli -- --help
+    cargo run -p eiksy-cli -- migrate inspect --from ~/.eiksy
 
 The Rust workspace is additive during migration. Existing Go/Wails builds and release workflows remain in place until the migration gates in ADR-0005 are met.

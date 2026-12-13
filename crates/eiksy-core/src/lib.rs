@@ -1,15 +1,13 @@
 //! Shared, UI-independent Eiksy contracts and application capabilities.
-//!
-//! This crate must remain independent of terminal and desktop presentation
-//! frameworks. Security-sensitive operations are exposed through explicit
-//! application services as the Go implementation is migrated.
+
+pub mod migration;
+pub mod sessions;
+pub mod settings;
 
 /// Errors returned by Eiksy core and application services.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EiksyError {
-    /// An input or configuration value failed validation.
     InvalidInput(String),
-    /// A capability has not been migrated to the Rust runtime yet.
     NotAvailable(&'static str),
 }
 
@@ -18,7 +16,10 @@ impl std::fmt::Display for EiksyError {
         match self {
             Self::InvalidInput(message) => write!(formatter, "invalid input: {message}"),
             Self::NotAvailable(capability) => {
-                write!(formatter, "{capability} is not available in the Rust runtime yet")
+                write!(
+                    formatter,
+                    "{capability} is not available in the Rust runtime yet"
+                )
             }
         }
     }

@@ -10,4 +10,5 @@ name = "eiksy"
 path = "src/main.rs"
 
 [dependencies]
+eiksy-core = { path = "../eiksy-core" }
 eiksy-tui = { path = "../eiksy-tui" }

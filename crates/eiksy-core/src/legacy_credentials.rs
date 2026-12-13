@@ -187,12 +187,10 @@ mod tests {
         }
     }
 
-    fn temp_path() -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "eiksy-legacy-credential-{}-{}.db",
-            std::process::id(),
-            std::thread::current().name().unwrap_or("test")
-        ))
+    fn temp_path() -> (tempfile::TempDir, PathBuf) {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("secrets.db");
+        (directory, path)
     }
 
     fn create_database(path: &std::path::Path) {
@@ -210,7 +208,7 @@ mod tests {
 
     #[test]
     fn explicit_unlock_reads_one_keyring_item_and_decrypts_one_secret() {
-        let path = temp_path();
+        let (_directory, path) = temp_path();
         create_database(&path);
         let database = LegacySecretsDb::open(&path).unwrap();
         let keyring = MemoryKeyring::with_master_key();
@@ -230,7 +228,6 @@ mod tests {
         assert_eq!(&*secret, b"legacy-secret-fixture");
         assert!(store.load_secret("missing").unwrap().is_none());
         drop(store);
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]

@@ -5,13 +5,12 @@
 
 use crate::{
     sessions::{SessionProfile, SshAuthenticationMethod},
-    ssh_auth::{ResolvedSshAuthentication, SshAuthenticationError, validate_ssh_profile},
+    ssh_auth::{validate_ssh_profile, ResolvedSshAuthentication, SshAuthenticationError},
 };
-use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
+use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine as _};
 use ssh2::{CheckResult, HashType, HostKeyType, KnownHostFileKind, Session};
 use std::{
-    fmt,
-    fs,
+    fmt, fs,
     net::{TcpStream, ToSocketAddrs},
     path::{Path, PathBuf},
     str,
@@ -93,7 +92,10 @@ impl fmt::Display for SshTransportError {
                 observation.fingerprint
             ),
             Self::HostKeyChanged { fingerprint } => {
-                write!(f, "SSH host key changed; presented fingerprint: {fingerprint}")
+                write!(
+                    f,
+                    "SSH host key changed; presented fingerprint: {fingerprint}"
+                )
             }
             Self::AuthenticationFailed => write!(f, "SSH authentication failed"),
             Self::InvalidCredentialEncoding => {
@@ -161,12 +163,7 @@ impl KnownHostsStore {
         Ok(())
     }
 
-    fn verify(
-        &self,
-        session: &Session,
-        host: &str,
-        port: u16,
-    ) -> Result<(), SshTransportError> {
+    fn verify(&self, session: &Session, host: &str, port: u16) -> Result<(), SshTransportError> {
         let (key, key_type) = session
             .host_key()
             .ok_or(SshTransportError::HostKeyVerificationFailed)?;
@@ -291,9 +288,7 @@ impl SshTransport {
             }
         })?;
         validate_authentication_mode(profile.authentication_method, authentication)?;
-        if profile.host.trim().is_empty()
-            || profile.username.trim().is_empty()
-            || profile.port == 0
+        if profile.host.trim().is_empty() || profile.username.trim().is_empty() || profile.port == 0
         {
             return Err(SshTransportError::InvalidProfile(
                 "host, username and port are required",
@@ -355,12 +350,16 @@ fn validate_authentication_mode(
 ) -> Result<(), SshTransportError> {
     let matches = matches!(
         (method, authentication),
-        (SshAuthenticationMethod::Agent, ResolvedSshAuthentication::Agent)
-            | (SshAuthenticationMethod::Password, ResolvedSshAuthentication::Password { .. })
-            | (
-                SshAuthenticationMethod::PrivateKey,
-                ResolvedSshAuthentication::PrivateKey { .. }
-            )
+        (
+            SshAuthenticationMethod::Agent,
+            ResolvedSshAuthentication::Agent
+        ) | (
+            SshAuthenticationMethod::Password,
+            ResolvedSshAuthentication::Password { .. }
+        ) | (
+            SshAuthenticationMethod::PrivateKey,
+            ResolvedSshAuthentication::PrivateKey { .. }
+        )
     );
     if matches {
         Ok(())
@@ -410,14 +409,8 @@ mod tests {
     #[test]
     fn non_default_ports_use_openssh_host_entry_syntax() {
         assert_eq!(known_hosts_entry("example.net", 22), "example.net");
-        assert_eq!(
-            known_hosts_entry("example.net", 2222),
-            "[example.net]:2222"
-        );
-        assert_eq!(
-            known_hosts_entry("2001:db8::1", 2222),
-            "[2001:db8::1]:2222"
-        );
+        assert_eq!(known_hosts_entry("example.net", 2222), "[example.net]:2222");
+        assert_eq!(known_hosts_entry("2001:db8::1", 2222), "[2001:db8::1]:2222");
     }
 
     #[test]

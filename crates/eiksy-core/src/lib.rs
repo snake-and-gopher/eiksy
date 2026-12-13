@@ -1,10 +1,13 @@
 //! Shared, UI-independent Eiksy contracts and application capabilities.
 
+pub mod operation;
 pub mod persistence;
 pub mod secure_storage;
 pub mod sessions;
 pub mod settings;
 pub mod ssh_auth;
+pub mod ssh_config;
+pub mod ssh_shell;
 pub mod ssh_transport;
 pub mod vault;
 

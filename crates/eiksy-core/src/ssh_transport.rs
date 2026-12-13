@@ -4,7 +4,7 @@
 //! A changed key is always rejected; this module never silently trusts a server.
 
 use crate::{
-    sessions::SessionProfile,
+    sessions::{SessionProfile, SshAuthenticationMethod},
     ssh_auth::{ResolvedSshAuthentication, SshAuthenticationError, validate_ssh_profile},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
@@ -290,7 +290,11 @@ impl SshTransport {
                 SshTransportError::InvalidProfile("credentials were not resolved")
             }
         })?;
-        if profile.host.trim().is_empty() || profile.username.trim().is_empty() || profile.port == 0 {
+        validate_authentication_mode(profile.authentication_method, authentication)?;
+        if profile.host.trim().is_empty()
+            || profile.username.trim().is_empty()
+            || profile.port == 0
+        {
             return Err(SshTransportError::InvalidProfile(
                 "host, username and port are required",
             ));
@@ -342,6 +346,28 @@ impl SshTransport {
             host: host.to_owned(),
             port: profile.port,
         })
+    }
+}
+
+fn validate_authentication_mode(
+    method: SshAuthenticationMethod,
+    authentication: &ResolvedSshAuthentication,
+) -> Result<(), SshTransportError> {
+    let matches = matches!(
+        (method, authentication),
+        (SshAuthenticationMethod::Agent, ResolvedSshAuthentication::Agent)
+            | (SshAuthenticationMethod::Password, ResolvedSshAuthentication::Password { .. })
+            | (
+                SshAuthenticationMethod::PrivateKey,
+                ResolvedSshAuthentication::PrivateKey { .. }
+            )
+    );
+    if matches {
+        Ok(())
+    } else {
+        Err(SshTransportError::InvalidProfile(
+            "resolved credentials do not match the profile authentication method",
+        ))
     }
 }
 
@@ -399,6 +425,20 @@ mod tests {
         let encoded = STANDARD_NO_PAD.encode([0_u8; 32]);
         assert_eq!(format!("SHA256:{encoded}").len(), 50);
         assert!(encoded.ends_with("AAAA"));
+    }
+
+    #[test]
+    fn resolved_credentials_must_match_the_profile_method() {
+        assert!(validate_authentication_mode(
+            SshAuthenticationMethod::Agent,
+            &ResolvedSshAuthentication::Agent
+        )
+        .is_ok());
+        assert!(validate_authentication_mode(
+            SshAuthenticationMethod::Password,
+            &ResolvedSshAuthentication::Agent
+        )
+        .is_err());
     }
 
     #[test]

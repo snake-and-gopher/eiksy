@@ -83,16 +83,14 @@ impl LegacyCredentialStore {
         keyring: &impl LegacyKeyring,
         master_password: &str,
     ) -> Result<Self, LegacyCredentialError> {
-        let wrapped_record = match keyring.get_password(
-            LEGACY_KEYRING_SERVICE,
-            LEGACY_KEYRING_ACCOUNT,
-        ) {
-            Ok(record) => Zeroizing::new(record),
-            Err(LegacyKeyringError::NotFound) => {
-                return Err(LegacyCredentialError::MasterKeyNotFound);
-            }
-            Err(error) => return Err(LegacyCredentialError::Keyring(error)),
-        };
+        let wrapped_record =
+            match keyring.get_password(LEGACY_KEYRING_SERVICE, LEGACY_KEYRING_ACCOUNT) {
+                Ok(record) => Zeroizing::new(record),
+                Err(LegacyKeyringError::NotFound) => {
+                    return Err(LegacyCredentialError::MasterKeyNotFound);
+                }
+                Err(error) => return Err(LegacyCredentialError::Keyring(error)),
+            };
 
         let master_key = unwrap_legacy_master_key(master_password, &wrapped_record).map_err(
             |error| match error {

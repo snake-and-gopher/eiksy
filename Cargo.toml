@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["crates/eiksy-core", "crates/eiksy-cli", "crates/eiksy-tui"]
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.85"
+
+[workspace.dependencies]
+crossterm = "0.28.1"
+ratatui = "0.29.0"

@@ -1,0 +1,11 @@
+[package]
+name = "eiksy-tui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+crossterm.workspace = true
+ratatui.workspace = true
+eiksy-core = { path = "../eiksy-core" }

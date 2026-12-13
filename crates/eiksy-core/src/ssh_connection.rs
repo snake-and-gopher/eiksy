@@ -1,0 +1,99 @@
+//! Application-level SSH connection orchestration.
+//!
+//! Route validation happens before credential resolution. The application
+//! connects through this service rather than calling the low-level transport.
+use crate::{
+    secure_storage::MasterKeyProvider,
+    sessions::SessionProfile,
+    ssh_auth::{resolve_ssh_authentication, SshAuthenticationError},
+    ssh_profiles::{resolve_ssh_route, SshRouteError},
+    ssh_transport::{AuthenticatedSshSession, KnownHostsStore, SshTransport, SshTransportError},
+    vault::SecureStorageManager,
+};
+use std::time::Duration;
+
+#[derive(Debug)]
+pub enum SshConnectionError {
+    Authentication(SshAuthenticationError),
+    Route(SshRouteError),
+    Transport(SshTransportError),
+    ProxyJumpExecutionPending,
+}
+impl std::fmt::Display for SshConnectionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Authentication(error) => write!(f, "{error}"),
+            Self::Route(error) => write!(f, "{error}"),
+            Self::Transport(error) => write!(f, "{error}"),
+            Self::ProxyJumpExecutionPending => write!(f, "ProxyJump route is valid but transport chaining is not implemented yet"),
+        }
+    }
+}
+impl std::error::Error for SshConnectionError {}
+
+/// Connect a saved/imported profile. ProxyJump routes are validated before
+/// credentials are touched and fail closed until forwarding is implemented.
+pub fn connect_ssh_profile<K: MasterKeyProvider + Clone>(
+    profile: &SessionProfile,
+    all_profiles: &[SessionProfile],
+    storage: &SecureStorageManager<K>,
+    known_hosts: &KnownHostsStore,
+    connect_timeout: Duration,
+    io_timeout: Duration,
+) -> Result<AuthenticatedSshSession, SshConnectionError> {
+    let route = resolve_ssh_route(profile, all_profiles).map_err(SshConnectionError::Route)?;
+    if route.profile_ids.len() > 1 {
+        return Err(SshConnectionError::ProxyJumpExecutionPending);
+    }
+    let authentication = resolve_ssh_authentication(profile, storage)
+        .map_err(SshConnectionError::Authentication)?;
+    SshTransport::connect(profile, &authentication, known_hosts, connect_timeout, io_timeout)
+        .map_err(SshConnectionError::Transport)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        secure_storage::{MasterKeyProvider, SecureStorageError},
+        ssh_profiles::import_openssh_profiles,
+    };
+    use std::{path::PathBuf, sync::{Arc, Mutex}};
+    use zeroize::Zeroize;
+
+    const KEY_LEN: usize = 32;
+    #[derive(Clone, Default)]
+    struct TestKeyring(Arc<Mutex<Option<[u8; KEY_LEN]>>>);
+    impl MasterKeyProvider for TestKeyring {
+        fn load_key(&self) -> std::result::Result<zeroize::Zeroizing<[u8; KEY_LEN]>, SecureStorageError> {
+            self.0.lock().unwrap().as_ref().copied().map(zeroize::Zeroizing::new)
+                .ok_or(SecureStorageError::KeyringUnavailable)
+        }
+        fn store_key(&self, key: &[u8; KEY_LEN]) -> std::result::Result<(), SecureStorageError> {
+            *self.0.lock().unwrap() = Some(*key); Ok(())
+        }
+        fn delete_key(&self) -> std::result::Result<(), SecureStorageError> {
+            if let Some(mut key) = self.0.lock().unwrap().take() { key.zeroize(); }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn proxy_jump_is_rejected_before_secret_store_access() {
+        let directory = std::env::temp_dir().join(format!("eiksy-route-test-{}", std::process::id()));
+        let storage = SecureStorageManager::new(&directory, TestKeyring::default());
+        let profiles = import_openssh_profiles("Host bastion\n HostName bastion.example.net\n User ops\nHost prod\n HostName prod.example.net\n User deploy\n ProxyJump bastion\n");
+        let target = profiles.iter().find(|profile| profile.id == "prod").unwrap();
+        let known_hosts = KnownHostsStore::new(directory.join("known_hosts"));
+        let result = connect_ssh_profile(target, &profiles, &storage, &known_hosts, Duration::from_secs(5), Duration::from_secs(5));
+        assert!(matches!(result, Err(SshConnectionError::ProxyJumpExecutionPending)));
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn imported_profiles_do_not_copy_secret_material() {
+        let profile = import_openssh_profiles("Host local\n HostName localhost\n User operator\n").remove(0);
+        assert!(profile.secret_ref.is_none());
+        assert!(profile.private_key_passphrase_ref.is_none());
+    }
+}

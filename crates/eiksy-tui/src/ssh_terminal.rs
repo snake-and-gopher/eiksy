@@ -46,9 +46,7 @@ pub fn run_ssh_terminal(shell: SshShellHandle) -> io::Result<()> {
                         shell.send_input(&bytes).map_err(map_shell_error)?;
                     }
                 }
-                Event::Paste(text) => shell
-                    .send_input(text.as_bytes())
-                    .map_err(map_shell_error)?,
+                Event::Paste(text) => shell.send_input(text.as_bytes()).map_err(map_shell_error)?,
                 Event::Resize(columns, rows) => shell
                     .resize(TerminalSize {
                         columns: u32::from(columns),

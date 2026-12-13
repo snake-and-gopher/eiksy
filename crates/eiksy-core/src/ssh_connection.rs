@@ -7,9 +7,7 @@ use crate::{
     sessions::SessionProfile,
     ssh_auth::{resolve_ssh_authentication, SshAuthenticationError},
     ssh_profiles::{resolve_ssh_route, SshRouteError},
-    ssh_transport::{
-        AuthenticatedSshSession, KnownHostsStore, SshTransport, SshTransportError,
-    },
+    ssh_transport::{AuthenticatedSshSession, KnownHostsStore, SshTransport, SshTransportError},
     vault::SecureStorageManager,
 };
 use std::time::Duration;
@@ -53,8 +51,8 @@ pub fn connect_ssh_profile<K: MasterKeyProvider + Clone>(
         return Err(SshConnectionError::ProxyJumpExecutionPending);
     }
 
-    let authentication = resolve_ssh_authentication(profile, storage)
-        .map_err(SshConnectionError::Authentication)?;
+    let authentication =
+        resolve_ssh_authentication(profile, storage).map_err(SshConnectionError::Authentication)?;
     SshTransport::connect(
         profile,
         &authentication,
@@ -115,10 +113,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!(
-            "eiksy-ssh-connect-{}-{nonce}",
-            std::process::id()
-        ))
+        std::env::temp_dir().join(format!("eiksy-ssh-connect-{}-{nonce}", std::process::id()))
     }
 
     #[test]
@@ -150,10 +145,8 @@ mod tests {
 
     #[test]
     fn imported_profiles_do_not_copy_secret_material() {
-        let profile = import_openssh_profiles(
-            "Host local\n HostName localhost\n User operator\n",
-        )
-        .remove(0);
+        let profile =
+            import_openssh_profiles("Host local\n HostName localhost\n User operator\n").remove(0);
         assert!(profile.secret_ref.is_none());
         assert!(profile.private_key_passphrase_ref.is_none());
     }

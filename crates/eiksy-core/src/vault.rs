@@ -59,13 +59,13 @@ impl From<SecureStorageError> for SecureStorageManagerError {
 /// Dropping or locking the manager drops the decrypted secret map and master
 /// key. The manager deliberately exposes no method to enumerate or export all
 /// stored secrets.
-pub struct SecureStorageManager<K: MasterKeyProvider> {
+pub struct SecureStorageManager<K: MasterKeyProvider + Clone> {
     directory: PathBuf,
     key_provider: K,
     store: Option<EncryptedSecretStore<K>>,
 }
 
-impl<K: MasterKeyProvider> SecureStorageManager<K> {
+impl<K: MasterKeyProvider + Clone> SecureStorageManager<K> {
     pub fn new(directory: impl AsRef<Path>, key_provider: K) -> Self {
         Self {
             directory: directory.as_ref().to_path_buf(),

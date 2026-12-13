@@ -32,8 +32,9 @@ UI layers must not own business logic, authorization, credential handling, trans
 - [x] Define native session/settings models and a versioned Rust-owned workspace document.
 - [x] Design and implement the first Rust-native encrypted secret-store foundation and OS keyring adapter.
 - [x] Add the core secure-store lifecycle (initialize, unlock, lock and explicit reset).
-- [ ] Add SSH credential references and session-authentication integration.
-- [ ] Port SSH authentication, SSH config import, ProxyJump, Kerberos and session lifecycle.
+- [x] Add SSH credential references and secure resolution at the session connection boundary.
+- [ ] Implement the SSH transport and authenticate remote sessions.
+- [ ] Port SSH config import, ProxyJump, Kerberos and session lifecycle.
 - [ ] Port SFTP and remote file operations.
 - [ ] Deliver a complete console workflow: sessions, terminal, files and command mode.
 - [ ] Port AI providers, conversation state, tools, policy, approval and audit.
@@ -46,11 +47,15 @@ The Rust application stores non-secret profile metadata and settings in its own 
 
 The workspace writer uses atomic replacement, bounded reads, schema validation and restrictive Unix directory permissions. Schema versions describe the Rust format only; they are not migration hooks for the Go application.
 
+SSH profiles store only an authentication method and opaque secret references. Passwords, private-key bytes and private-key passphrases are resolved only when preparing a connection attempt. Workspace validation rejects missing, malformed or method-incompatible references.
+
 ## Secure storage
 
 The encrypted-store primitive is documented in [ADR-0006](adr/0006-rust-native-secure-storage.md). It stores encrypted records in secrets.v1 and stores the independent random encryption key in the operating-system credential store. It fails closed when the OS credential store is unavailable.
 
 The lifecycle manager is documented in [ADR-0007](adr/0007-secure-storage-lifecycle.md). It owns initialize, unlock, lock and destructive reset behavior for CLI/TUI and Tauri. Recovery and backup are not implemented; reset requires an explicit confirmation phrase and permanently discards local secrets.
+
+SSH credential resolution is documented in [ADR-0008](adr/0008-ssh-credential-references.md). Resolved authentication material is held in zeroizing buffers, is not Clone/Debug/Serialize, and is not retained in profile or workspace state. The resolver prepares credentials for the transport adapter; it does not perform network authentication yet.
 
 ## Development
 

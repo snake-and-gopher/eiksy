@@ -8,6 +8,7 @@ use crate::{
     ssh_auth::{resolve_ssh_authentication, SshAuthenticationError},
     ssh_profiles::{resolve_ssh_route, SshRouteError},
     ssh_transport::{AuthenticatedSshSession, KnownHostsStore, SshTransport, SshTransportError},
+    ssh_tunnel::{ProxyJumpTunnel, ProxyJumpTunnelError},
     vault::SecureStorageManager,
 };
 use std::time::Duration;
@@ -17,7 +18,7 @@ pub enum SshConnectionError {
     Authentication(SshAuthenticationError),
     Route(SshRouteError),
     Transport(SshTransportError),
-    ProxyJumpExecutionPending,
+    ProxyJumpTunnel(ProxyJumpTunnelError),
 }
 
 impl std::fmt::Display for SshConnectionError {
@@ -26,18 +27,16 @@ impl std::fmt::Display for SshConnectionError {
             Self::Authentication(error) => write!(f, "{error}"),
             Self::Route(error) => write!(f, "{error}"),
             Self::Transport(error) => write!(f, "{error}"),
-            Self::ProxyJumpExecutionPending => write!(
-                f,
-                "ProxyJump route is valid but transport chaining is not implemented yet"
-            ),
+            Self::ProxyJumpTunnel(error) => write!(f, "{error}"),
         }
     }
 }
 
 impl std::error::Error for SshConnectionError {}
 
-/// Connect a saved/imported profile. ProxyJump routes are validated before
-/// credentials are touched and fail closed until forwarding is implemented.
+/// Connect a saved/imported profile through its fully validated ProxyJump route.
+/// Every hop is host-key checked before its credentials are used. Upstream
+/// sessions stay alive in tunnel guards owned by the final authenticated session.
 pub fn connect_ssh_profile<K: MasterKeyProvider + Clone>(
     profile: &SessionProfile,
     all_profiles: &[SessionProfile],
@@ -47,20 +46,72 @@ pub fn connect_ssh_profile<K: MasterKeyProvider + Clone>(
     io_timeout: Duration,
 ) -> Result<AuthenticatedSshSession, SshConnectionError> {
     let route = resolve_ssh_route(profile, all_profiles).map_err(SshConnectionError::Route)?;
-    if route.profile_ids.len() > 1 {
-        return Err(SshConnectionError::ProxyJumpExecutionPending);
+    let route_profiles: Vec<&SessionProfile> = route
+        .profile_ids
+        .iter()
+        .map(|id| {
+            all_profiles
+                .iter()
+                .find(|candidate| candidate.id == *id)
+                .or_else(|| (profile.id == *id).then_some(profile))
+                .ok_or_else(|| SshConnectionError::Route(SshRouteError::MissingProfile(id.clone())))
+        })
+        .collect::<Result<_, _>>()?;
+
+    let mut tunnels = Vec::new();
+    let mut forwarded_stream = None;
+
+    for index in 0..route_profiles.len().saturating_sub(1) {
+        let hop = route_profiles[index];
+        let next = route_profiles[index + 1];
+        let authentication =
+            resolve_ssh_authentication(hop, storage).map_err(SshConnectionError::Authentication)?;
+        let upstream = match forwarded_stream.take() {
+            Some(stream) => SshTransport::connect_over_stream(
+                hop,
+                &authentication,
+                known_hosts,
+                stream,
+                io_timeout,
+            ),
+            None => SshTransport::connect(
+                hop,
+                &authentication,
+                known_hosts,
+                connect_timeout,
+                io_timeout,
+            ),
+        }
+        .map_err(SshConnectionError::Transport)?;
+
+        let (stream, tunnel) =
+            ProxyJumpTunnel::open(upstream, &next.host, next.port, connect_timeout, io_timeout)
+                .map_err(SshConnectionError::ProxyJumpTunnel)?;
+        forwarded_stream = Some(stream);
+        tunnels.push(tunnel);
     }
 
     let authentication =
         resolve_ssh_authentication(profile, storage).map_err(SshConnectionError::Authentication)?;
-    SshTransport::connect(
-        profile,
-        &authentication,
-        known_hosts,
-        connect_timeout,
-        io_timeout,
-    )
-    .map_err(SshConnectionError::Transport)
+    let mut connection = match forwarded_stream {
+        Some(stream) => SshTransport::connect_over_stream(
+            profile,
+            &authentication,
+            known_hosts,
+            stream,
+            io_timeout,
+        ),
+        None => SshTransport::connect(
+            profile,
+            &authentication,
+            known_hosts,
+            connect_timeout,
+            io_timeout,
+        ),
+    }
+    .map_err(SshConnectionError::Transport)?;
+    connection.attach_tunnels(tunnels);
+    Ok(connection)
 }
 
 #[cfg(test)]
@@ -117,11 +168,11 @@ mod tests {
     }
 
     #[test]
-    fn proxy_jump_is_rejected_before_secret_store_access() {
+    fn proxy_jump_route_is_checked_before_secret_store_access() {
         let directory = temp_dir();
         let storage = SecureStorageManager::new(&directory, TestKeyring::default());
         let profiles = import_openssh_profiles(
-            "Host bastion\n HostName bastion.example.net\n User ops\nHost prod\n HostName prod.example.net\n User deploy\n ProxyJump bastion\n",
+            "Host prod\n HostName prod.example.net\n User deploy\n ProxyJump missing-bastion\n",
         );
         let target = profiles
             .iter()
@@ -138,7 +189,7 @@ mod tests {
         );
         assert!(matches!(
             result,
-            Err(SshConnectionError::ProxyJumpExecutionPending)
+            Err(SshConnectionError::Route(SshRouteError::MissingProfile(_)))
         ));
         let _ = std::fs::remove_dir_all(directory);
     }

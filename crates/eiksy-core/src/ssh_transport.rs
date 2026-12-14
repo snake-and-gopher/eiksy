@@ -6,6 +6,7 @@
 use crate::{
     sessions::{SessionProfile, SshAuthenticationMethod},
     ssh_auth::{validate_ssh_profile, ResolvedSshAuthentication, SshAuthenticationError},
+    ssh_tunnel::ProxyJumpTunnel,
 };
 use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine as _};
 use ssh2::{CheckResult, HashType, HostKeyType, KnownHostFileKind, Session};
@@ -253,6 +254,8 @@ pub struct AuthenticatedSshSession {
     session: Session,
     host: String,
     port: u16,
+    // Keeping jump guards here keeps every upstream session alive for the final connection.
+    tunnels: Vec<ProxyJumpTunnel>,
 }
 
 impl AuthenticatedSshSession {
@@ -266,6 +269,10 @@ impl AuthenticatedSshSession {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    pub(crate) fn attach_tunnels(&mut self, tunnels: Vec<ProxyJumpTunnel>) {
+        self.tunnels = tunnels;
     }
 }
 
@@ -327,6 +334,41 @@ impl SshTransport {
             }
         }
         let stream = stream.ok_or(SshTransportError::Network)?;
+        Self::connect_over_stream(profile, authentication, known_hosts, stream, io_timeout)
+    }
+
+    /// Complete an SSH handshake over an already-connected TCP stream.
+    /// Used by the ProxyJump core service for loopback forwarding sockets.
+    pub(crate) fn connect_over_stream(
+        profile: &SessionProfile,
+        authentication: &ResolvedSshAuthentication,
+        known_hosts: &KnownHostsStore,
+        stream: TcpStream,
+        io_timeout: Duration,
+    ) -> Result<AuthenticatedSshSession, SshTransportError> {
+        validate_ssh_profile(profile).map_err(|error: SshAuthenticationError| match error {
+            SshAuthenticationError::UnsupportedProtocol => {
+                SshTransportError::InvalidProfile("protocol must be SSH")
+            }
+            SshAuthenticationError::InvalidProfile(reason) => {
+                SshTransportError::InvalidProfile(reason)
+            }
+            SshAuthenticationError::Storage(_) => {
+                SshTransportError::InvalidProfile("credentials were not resolved")
+            }
+        })?;
+        validate_authentication_mode(profile.authentication_method, authentication)?;
+        if profile.host.trim().is_empty() || profile.username.trim().is_empty() || profile.port == 0
+        {
+            return Err(SshTransportError::InvalidProfile(
+                "host, username and port are required",
+            ));
+        }
+        if io_timeout.is_zero() {
+            return Err(SshTransportError::InvalidTimeout);
+        }
+
+        let host = profile.host.trim_start_matches('[').trim_end_matches(']');
         stream
             .set_read_timeout(Some(io_timeout))
             .and_then(|_| stream.set_write_timeout(Some(io_timeout)))
@@ -340,10 +382,9 @@ impl SshTransport {
             .handshake()
             .map_err(|_| SshTransportError::Handshake)?;
 
-        // Verify the server before handing any credential material to libssh2.
+        // Verify each destination's own host key before using its credentials.
         known_hosts.verify(&session, host, profile.port)?;
         authenticate(&session, &profile.username, authentication)?;
-
         if !session.authenticated() {
             return Err(SshTransportError::AuthenticationFailed);
         }
@@ -352,6 +393,7 @@ impl SshTransport {
             session,
             host: host.to_owned(),
             port: profile.port,
+            tunnels: Vec::new(),
         })
     }
 }

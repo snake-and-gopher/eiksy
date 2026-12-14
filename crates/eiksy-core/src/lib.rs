@@ -11,6 +11,7 @@ pub mod ssh_connection;
 pub mod ssh_profiles;
 pub mod ssh_shell;
 pub mod ssh_transport;
+pub mod ssh_tunnel;
 pub mod vault;
 
 /// Errors returned by Eiksy core and application services.

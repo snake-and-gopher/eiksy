@@ -176,16 +176,14 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 .collect();
             let list = List::new(items)
                 .block(
-                Block::default()
-                    .title(" SSH profiles ")
-                    .borders(Borders::ALL),
-            )
+                    Block::default()
+                        .title(" SSH profiles ")
+                        .borders(Borders::ALL),
+                )
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
-            let help = Paragraph::new(
-                "↑/↓ select  Enter connect  i import ~/.ssh/config  q quit",
-            )
-            .block(Block::default().borders(Borders::ALL));
+            let help = Paragraph::new("↑/↓ select  Enter connect  i import ~/.ssh/config  q quit")
+                .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);
         })?;
 
@@ -267,12 +265,7 @@ fn connect_and_open_shell(
         SecureStorageState::Unlocked => {}
     }
 
-    let connection = connect_with_host_key_approval(
-        profile,
-        profiles,
-        &storage,
-        known_hosts,
-    )?;
+    let connection = connect_with_host_key_approval(profile, profiles, &storage, known_hosts)?;
     let (columns, rows) = crossterm::terminal::size()?;
     let shell = SshShellHandle::start(
         connection,
@@ -306,9 +299,9 @@ fn connect_with_host_key_approval(
             IO_TIMEOUT,
         ) {
             Ok(connection) => return Ok(connection),
-            Err(SshConnectionError::Transport(
-                SshTransportError::HostKeyTrustRequired(observation),
-            )) => {
+            Err(SshConnectionError::Transport(SshTransportError::HostKeyTrustRequired(
+                observation,
+            ))) => {
                 println!(
                     "\nUnknown SSH host key\nHost: {}:{}\nFingerprint: {}",
                     observation.host(),

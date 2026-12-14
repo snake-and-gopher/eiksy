@@ -31,6 +31,7 @@ UI layers must not own business logic, authorization, credential handling, trans
 - [x] Parse common OpenSSH Host/User/HostName/Port/IdentityFile/ProxyJump/GSSAPI settings for import.
 - [x] Add bounded core SFTP operations and a crossterm SSH terminal adapter.
 - [x] Expose an interactive TUI SFTP browser with remote navigation and bounded file upload/download.
+- [x] Persist bounded session launch history, show each profile's last successful SSH connection, and provide a recent-session history view in the TUI.
 - [x] Convert imported OpenSSH aliases into native Rust profiles and resolve ProxyJump route plans.
 - [x] Execute validated ProxyJump routes through chained authenticated SSH sessions and bounded loopback forwarding workers (direct fallback is explicitly forbidden).
 - [ ] Add native Kerberos/GSSAPI authentication (the current libssh2 build does not expose it).

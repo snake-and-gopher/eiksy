@@ -26,7 +26,7 @@ The TUI must expose the same operational state available to the GUI:
 
 - session profiles;
 - active runtime sessions;
-- session history;
+- session history (bounded to the latest 100 successful launches);
 - supported protocols;
 - application settings;
 - AI provider state;
@@ -203,7 +203,8 @@ If a GUI capability cannot currently be reached through the shared application l
 - [ ] Every GUI capability listed above has a corresponding TUI interaction.
 - [ ] Session creation is available from TUI.
 - [ ] Session editing and deletion are available from TUI.
-- [ ] Runtime session lifecycle is available from TUI.
+- [x] Profile launch history and last-connected state are available from TUI.
+- [ ] Full active runtime-session lifecycle (reconnect/disconnect/close) is available from TUI.
 - [ ] SSH terminal input/output is available from TUI.
 - [ ] SFTP operations exposed by GUI are available from TUI.
 - [ ] AI interaction and provider management are available from TUI.

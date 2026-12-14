@@ -20,7 +20,7 @@ use crossterm::{
 use eiksy_core::{
     persistence::WorkspaceStore,
     secure_storage::OsKeyring,
-    sessions::SessionProfile,
+    sessions::{HistoryEntry, SessionProfile},
     ssh_connection::{connect_ssh_profile, SshConnectionError},
     ssh_profiles::import_openssh_profiles,
     ssh_shell::{SshShellHandle, TerminalSize},
@@ -65,6 +65,7 @@ enum MenuAction {
     EditProfile(usize),
     DeleteProfile(usize),
     ImportSshConfig,
+    ShowHistory,
     Quit,
 }
 
@@ -79,8 +80,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let known_hosts = KnownHostsStore::new(paths.data_dir.join("known_hosts"));
 
     loop {
-        match run_menu(&profiles)? {
+        match run_menu(&profiles, &workspace.document().history)? {
             MenuAction::Quit => return Ok(()),
+            MenuAction::ShowHistory => run_history(&workspace.document().history)?,
             MenuAction::AddProfile => {
                 match create_profile_interactively() {
                     Ok(profile) => {
@@ -126,9 +128,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 let Some(profile) = profiles.get(index).cloned() else {
                     continue;
                 };
-                if let Err(error) =
-                    connect_and_open_shell(&profile, &profiles, &paths.data_dir, &known_hosts)
-                {
+                if let Err(error) = connect_and_open_shell(
+                    &profile,
+                    &mut profiles,
+                    &mut workspace,
+                    &paths.data_dir,
+                    &known_hosts,
+                ) {
                     eprintln!("\nConnection failed: {error}");
                     wait_for_enter()?;
                 }
@@ -137,9 +143,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 let Some(profile) = profiles.get(index).cloned() else {
                     continue;
                 };
-                if let Err(error) =
-                    connect_and_open_sftp(&profile, &profiles, &paths.data_dir, &known_hosts)
-                {
+                if let Err(error) = connect_and_open_sftp(
+                    &profile,
+                    &mut profiles,
+                    &mut workspace,
+                    &paths.data_dir,
+                    &known_hosts,
+                ) {
                     eprintln!("\nSFTP failed: {error}");
                     wait_for_enter()?;
                 }
@@ -185,7 +195,7 @@ impl AppPaths {
     }
 }
 
-fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
+fn run_menu(profiles: &[SessionProfile], history: &[HistoryEntry]) -> io::Result<MenuAction> {
     let _session = TerminalSession::enter()?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
@@ -208,7 +218,7 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 .iter()
                 .map(|profile| {
                     ListItem::new(format!(
-                        "{}  {}@{}:{}{}",
+                        "{}  {}@{}:{}{}{}",
                         profile.name,
                         profile.username,
                         profile.host,
@@ -217,7 +227,13 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                             "  [ProxyJump]"
                         } else {
                             ""
-                        }
+                        },
+                        profile
+                            .last_launched_at
+                            .as_deref()
+                            .and_then(|value| value.parse::<u64>().ok())
+                            .map(|value| format!("  [last: {}]", format_utc_timestamp(value)))
+                            .unwrap_or_default()
                     ))
                 })
                 .collect();
@@ -229,9 +245,10 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 )
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
-            let help = Paragraph::new(
-                "↑/↓ select  Enter shell  s SFTP files  a add  e edit  d delete  i import  q quit",
-            )
+            let help = Paragraph::new(format!(
+                "↑/↓ select  Enter shell  s SFTP  h history ({})  a add  e edit  d delete  i import  q quit",
+                history.len()
+            ))
             .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);
         })?;
@@ -254,6 +271,9 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 KeyCode::Char('s') | KeyCode::Char('S') if !profiles.is_empty() => {
                     return Ok(MenuAction::BrowseFiles(selected));
                 }
+                KeyCode::Char('h') | KeyCode::Char('H') => {
+                    return Ok(MenuAction::ShowHistory);
+                }
                 KeyCode::Char('a') | KeyCode::Char('A') => {
                     return Ok(MenuAction::AddProfile);
                 }
@@ -265,6 +285,66 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 }
                 KeyCode::Char('i') | KeyCode::Char('I') => {
                     return Ok(MenuAction::ImportSshConfig);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn run_history(history: &[HistoryEntry]) -> io::Result<()> {
+    let _session = TerminalSession::enter()?;
+    let backend = CrosstermBackend::new(io::stdout());
+    let mut terminal = Terminal::new(backend)?;
+    let mut selected = 0usize;
+    let entries: Vec<ListItem> = history
+        .iter()
+        .rev()
+        .map(|entry| {
+            let timestamp = entry
+                .launched_at
+                .parse::<u64>()
+                .map(format_utc_timestamp)
+                .unwrap_or_else(|_| "unknown time".to_owned());
+            ListItem::new(format!("{}  ·  {}", timestamp, entry.profile_name))
+        })
+        .collect();
+
+    loop {
+        let mut state = ListState::default();
+        if !entries.is_empty() {
+            selected = selected.min(entries.len() - 1);
+            state.select(Some(selected));
+        }
+        terminal.draw(|frame| {
+            let areas = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Min(3), Constraint::Length(3)])
+                .split(frame.area());
+            let list = List::new(entries.clone())
+                .block(
+                    Block::default()
+                        .title(format!(" Recent SSH sessions · {} ", entries.len()))
+                        .borders(Borders::ALL),
+                )
+                .highlight_symbol("▶ ");
+            frame.render_stateful_widget(list, areas[0], &mut state);
+            frame.render_widget(
+                Paragraph::new("↑/↓ select  Esc/q back")
+                    .block(Block::default().borders(Borders::ALL)),
+                areas[1],
+            );
+        })?;
+
+        if let Event::Key(key) = event::read()? {
+            if key.kind != KeyEventKind::Press {
+                continue;
+            }
+            match key.code {
+                KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
+                KeyCode::Up => selected = selected.saturating_sub(1),
+                KeyCode::Down if !entries.is_empty() => {
+                    selected = (selected + 1).min(entries.len() - 1);
                 }
                 _ => {}
             }
@@ -445,6 +525,7 @@ fn merge_imported_profiles(
             imported.authentication_method = existing.authentication_method;
             imported.secret_ref = existing.secret_ref.clone();
             imported.private_key_passphrase_ref = existing.private_key_passphrase_ref.clone();
+            imported.last_launched_at = existing.last_launched_at.clone();
             if let Some(target) = merged.iter_mut().find(|item| item.id == imported.id) {
                 *target = imported;
             }
@@ -457,7 +538,8 @@ fn merge_imported_profiles(
 
 fn connect_and_open_shell(
     profile: &SessionProfile,
-    profiles: &[SessionProfile],
+    profiles: &mut Vec<SessionProfile>,
+    workspace: &mut WorkspaceStore,
     data_dir: &Path,
     known_hosts: &KnownHostsStore,
 ) -> Result<(), Box<dyn Error>> {
@@ -469,6 +551,7 @@ fn connect_and_open_shell(
     }
 
     let connection = connect_with_host_key_approval(profile, profiles, &storage, known_hosts)?;
+    record_profile_launch(profile, profiles, workspace)?;
     let (columns, rows) = crossterm::terminal::size()?;
     let shell = SshShellHandle::start(
         connection,
@@ -488,7 +571,8 @@ fn connect_and_open_shell(
 
 fn connect_and_open_sftp(
     profile: &SessionProfile,
-    profiles: &[SessionProfile],
+    profiles: &mut Vec<SessionProfile>,
+    workspace: &mut WorkspaceStore,
     data_dir: &Path,
     known_hosts: &KnownHostsStore,
 ) -> Result<(), Box<dyn Error>> {
@@ -500,9 +584,46 @@ fn connect_and_open_sftp(
     }
 
     let connection = connect_with_host_key_approval(profile, profiles, &storage, known_hosts)?;
+    record_profile_launch(profile, profiles, workspace)?;
     println!("Connected to {}. Starting SFTP browser.", profile.name);
     sftp_browser::run(connection)?;
     Ok(())
+}
+
+fn record_profile_launch(
+    profile: &SessionProfile,
+    profiles: &mut Vec<SessionProfile>,
+    workspace: &mut WorkspaceStore,
+) -> Result<(), Box<dyn Error>> {
+    let launched_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs()
+        .to_string();
+    workspace.record_session_launch(&profile.id, &launched_at)?;
+    *profiles = workspace.document().sessions.clone();
+    Ok(())
+}
+
+fn format_utc_timestamp(timestamp: u64) -> String {
+    let days = (timestamp / 86_400) as i64;
+    let seconds = timestamp % 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    if month <= 2 {
+        year += 1;
+    }
+    let hour = seconds / 3_600;
+    let minute = (seconds % 3_600) / 60;
+    let second = seconds % 60;
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
 }
 
 fn connect_with_host_key_approval(
@@ -560,6 +681,15 @@ fn wait_for_enter() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn formats_unix_timestamps_as_utc() {
+        assert_eq!(super::format_utc_timestamp(0), "1970-01-01 00:00:00 UTC");
+        assert_eq!(
+            super::format_utc_timestamp(1_797_206_400),
+            "2026-12-14 00:00:00 UTC"
+        );
+    }
+
     use super::*;
 
     #[test]
@@ -596,6 +726,19 @@ mod tests {
         profile.host = "prod.example.net".into();
         profile.port = 0;
         assert!(validate_profile_fields(&profile).is_err());
+    }
+
+    #[test]
+    fn profile_import_preserves_last_connected_timestamp() {
+        let existing = vec![SessionProfile {
+            id: "prod".into(),
+            last_launched_at: Some("1797206400".into()),
+            ..SessionProfile::default()
+        }];
+        let imported =
+            import_openssh_profiles("Host prod\n HostName prod.example.net\n User deploy\n");
+        let merged = merge_imported_profiles(&existing, imported);
+        assert_eq!(merged[0].last_launched_at.as_deref(), Some("1797206400"));
     }
 
     #[test]

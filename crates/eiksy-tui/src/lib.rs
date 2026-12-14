@@ -463,6 +463,7 @@ fn merge_imported_profiles(
             imported.authentication_method = existing.authentication_method;
             imported.secret_ref = existing.secret_ref.clone();
             imported.private_key_passphrase_ref = existing.private_key_passphrase_ref.clone();
+            imported.last_launched_at = existing.last_launched_at.clone();
             if let Some(target) = merged.iter_mut().find(|item| item.id == imported.id) {
                 *target = imported;
             }
@@ -662,6 +663,20 @@ mod tests {
         profile.host = "prod.example.net".into();
         profile.port = 0;
         assert!(validate_profile_fields(&profile).is_err());
+    }
+
+    #[test]
+    fn profile_import_preserves_last_connected_timestamp() {
+        let existing = vec![SessionProfile {
+            id: "prod".into(),
+            last_launched_at: Some("1797206400".into()),
+            ..SessionProfile::default()
+        }];
+        let imported = import_openssh_profiles(
+            "Host prod\n HostName prod.example.net\n User deploy\n",
+        );
+        let merged = merge_imported_profiles(&existing, imported);
+        assert_eq!(merged[0].last_launched_at.as_deref(), Some("1797206400"));
     }
 
     #[test]

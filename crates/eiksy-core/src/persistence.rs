@@ -3,7 +3,11 @@
 //! The workspace is owned by the Rust application. It contains profile metadata
 //! and ordinary settings only; credentials and AI conversations live elsewhere.
 
-use crate::{sessions::SessionProfile, settings::AppSettings, ssh_auth::validate_ssh_profile};
+use crate::{
+    sessions::{HistoryEntry, SessionProfile},
+    settings::AppSettings,
+    ssh_auth::validate_ssh_profile,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -16,6 +20,7 @@ use tempfile::Builder;
 const FILE_NAME: &str = "workspace.json";
 const SCHEMA_VERSION: u32 = 1;
 const MAX_WORKSPACE_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_HISTORY_ENTRIES: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PersistenceError {
@@ -53,6 +58,8 @@ impl std::error::Error for PersistenceError {}
 pub struct WorkspaceDocument {
     pub schema_version: u32,
     pub sessions: Vec<SessionProfile>,
+    #[serde(default)]
+    pub history: Vec<HistoryEntry>,
     pub settings: AppSettings,
 }
 
@@ -61,6 +68,7 @@ impl WorkspaceDocument {
         Self {
             schema_version: SCHEMA_VERSION,
             sessions,
+            history: Vec::new(),
             settings,
         }
     }
@@ -123,7 +131,8 @@ impl WorkspaceStore {
         fs::create_dir_all(&directory)
             .map_err(|e| PersistenceError::Io(format!("{}: {e}", directory.display())))?;
         secure_directory_permissions(&directory)?;
-        let document = WorkspaceDocument::new(sessions, settings);
+        let mut document = WorkspaceDocument::new(sessions, settings);
+        document.history = self.document.history.clone();
         validate_document(&document)?;
         write_document(&directory, &document, true)?;
         Ok(Self {
@@ -145,6 +154,45 @@ impl WorkspaceStore {
         let document = WorkspaceDocument::new(sessions, settings);
         validate_document(&document)?;
         fs::create_dir_all(&self.directory).map_err(|e| PersistenceError::Io(e.to_string()))?;
+        secure_directory_permissions(&self.directory)?;
+        write_document(&self.directory, &document, false)?;
+        self.document = document;
+        Ok(())
+    }
+
+    /// Record a successful profile connection without storing runtime handles or secrets.
+    /// History is bounded and the profile's last-launched timestamp is updated atomically.
+    pub fn record_session_launch(
+        &mut self,
+        profile_id: &str,
+        launched_at: &str,
+    ) -> Result<(), PersistenceError> {
+        if launched_at.trim().is_empty() {
+            return Err(PersistenceError::InvalidData(
+                "session launch timestamp cannot be empty".to_owned(),
+            ));
+        }
+        let mut document = self.document.clone();
+        let profile = document
+            .sessions
+            .iter_mut()
+            .find(|profile| profile.id == profile_id)
+            .ok_or_else(|| {
+                PersistenceError::InvalidData("session profile does not exist".to_owned())
+            })?;
+        profile.last_launched_at = Some(launched_at.to_owned());
+        document.history.push(HistoryEntry {
+            profile_id: profile.id.clone(),
+            profile_name: profile.name.clone(),
+            launched_at: launched_at.to_owned(),
+        });
+        if document.history.len() > MAX_HISTORY_ENTRIES {
+            let excess = document.history.len() - MAX_HISTORY_ENTRIES;
+            document.history.drain(..excess);
+        }
+        validate_document(&document)?;
+        fs::create_dir_all(&self.directory)
+            .map_err(|e| PersistenceError::Io(e.to_string()))?;
         secure_directory_permissions(&self.directory)?;
         write_document(&self.directory, &document, false)?;
         self.document = document;
@@ -378,6 +426,77 @@ mod tests {
         valid.authentication_method = crate::sessions::SshAuthenticationMethod::Password;
         valid.secret_ref = Some("ssh:prod:password".into());
         WorkspaceStore::create(&directory, vec![valid], AppSettings::default()).unwrap();
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn records_session_launch_and_updates_profile_timestamp() {
+        let directory = temp_dir();
+        let mut store = WorkspaceStore::create(
+            &directory,
+            vec![profile("prod")],
+            AppSettings::default(),
+        )
+        .unwrap();
+        store.record_session_launch("prod", "2026-12-14T20:00:00Z").unwrap();
+        assert_eq!(
+            store.document().sessions[0].last_launched_at.as_deref(),
+            Some("2026-12-14T20:00:00Z")
+        );
+        assert_eq!(store.document().history.len(), 1);
+        assert_eq!(store.document().history[0].profile_id, "prod");
+        let reopened = WorkspaceStore::open(&directory).unwrap();
+        assert_eq!(reopened.document().history, store.document().history);
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn profile_replacement_preserves_session_history() {
+        let directory = temp_dir();
+        let mut store = WorkspaceStore::create(
+            &directory,
+            vec![profile("first")],
+            AppSettings::default(),
+        )
+        .unwrap();
+        store.record_session_launch("first", "2026-12-14T20:00:00Z").unwrap();
+        store.replace(vec![profile("second")], AppSettings::default()).unwrap();
+        assert_eq!(store.document().history.len(), 1);
+        assert_eq!(store.document().history[0].profile_id, "first");
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn session_history_is_bounded_to_one_hundred_entries() {
+        let directory = temp_dir();
+        let mut store = WorkspaceStore::create(
+            &directory,
+            vec![profile("prod")],
+            AppSettings::default(),
+        )
+        .unwrap();
+        for index in 0..105 {
+            store
+                .record_session_launch("prod", &format!("launch-{index}"))
+                .unwrap();
+        }
+        assert_eq!(store.document().history.len(), 100);
+        assert_eq!(store.document().history[0].launched_at, "launch-5");
+        assert_eq!(store.document().history[99].launched_at, "launch-104");
+        let _ = fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn missing_history_field_defaults_for_existing_rust_workspace_files() {
+        let directory = temp_dir();
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(
+            directory.join(FILE_NAME),
+            r#"{"schema_version":1,"sessions":[],"settings":{}}"#,
+        )
+        .unwrap();
+        let store = WorkspaceStore::open(&directory).unwrap();
+        assert!(store.document().history.is_empty());
         let _ = fs::remove_dir_all(directory);
     }
 

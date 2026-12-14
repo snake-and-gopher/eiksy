@@ -488,12 +488,9 @@ mod tests {
     #[test]
     fn session_history_is_bounded_to_one_hundred_entries() {
         let directory = temp_dir();
-        let mut store = WorkspaceStore::create(
-            &directory,
-            vec![profile("prod")],
-            AppSettings::default(),
-        )
-        .unwrap();
+        let mut store =
+            WorkspaceStore::create(&directory, vec![profile("prod")], AppSettings::default())
+                .unwrap();
         for index in 0..105 {
             store
                 .record_session_launch("prod", &format!("{}", 1_700_000_000 + index))

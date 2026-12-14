@@ -107,7 +107,7 @@ pub fn run_ssh_terminal(shell: SshShellHandle) -> io::Result<SshTerminalExit> {
 }
 
 fn is_disconnect_key(key: KeyEvent) -> bool {
-    key.code == KeyCode::Char('q')
+    matches!(key.code, KeyCode::Char('q' | 'Q'))
         && key.modifiers.contains(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
 }
 
@@ -190,6 +190,10 @@ mod tests {
     fn local_disconnect_hotkey_is_not_forwarded_to_remote_shell() {
         assert!(is_disconnect_key(key(
             KeyCode::Char('q'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+        )));
+        assert!(is_disconnect_key(key(
+            KeyCode::Char('Q'),
             KeyModifiers::CONTROL | KeyModifiers::SHIFT
         )));
         assert!(!is_disconnect_key(key(KeyCode::Char('q'), KeyModifiers::CONTROL)));

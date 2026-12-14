@@ -127,7 +127,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     continue;
                 };
                 if let Err(error) =
-                    connect_and_open_shell(&profile, &profiles, &paths.data_dir, &known_hosts)
+                    connect_and_open_shell(
+                        &profile,
+                        &mut profiles,
+                        &mut workspace,
+                        &paths.data_dir,
+                        &known_hosts,
+                    )
                 {
                     eprintln!("\nConnection failed: {error}");
                     wait_for_enter()?;
@@ -138,7 +144,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     continue;
                 };
                 if let Err(error) =
-                    connect_and_open_sftp(&profile, &profiles, &paths.data_dir, &known_hosts)
+                    connect_and_open_sftp(
+                        &profile,
+                        &mut profiles,
+                        &mut workspace,
+                        &paths.data_dir,
+                        &known_hosts,
+                    )
                 {
                     eprintln!("\nSFTP failed: {error}");
                     wait_for_enter()?;
@@ -213,11 +225,18 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                         profile.username,
                         profile.host,
                         profile.port,
+                        "{}{}",
                         if profile.options.contains_key("ssh.proxy_jump") {
                             "  [ProxyJump]"
                         } else {
                             ""
-                        }
+                        },
+                        profile
+                            .last_launched_at
+                            .as_deref()
+                            .and_then(|value| value.parse::<u64>().ok())
+                            .map(|value| format!("  [last: {}]", format_utc_timestamp(value)))
+                            .unwrap_or_default()
                     ))
                 })
                 .collect();
@@ -457,7 +476,8 @@ fn merge_imported_profiles(
 
 fn connect_and_open_shell(
     profile: &SessionProfile,
-    profiles: &[SessionProfile],
+    profiles: &mut Vec<SessionProfile>,
+    workspace: &mut WorkspaceStore,
     data_dir: &Path,
     known_hosts: &KnownHostsStore,
 ) -> Result<(), Box<dyn Error>> {
@@ -469,6 +489,7 @@ fn connect_and_open_shell(
     }
 
     let connection = connect_with_host_key_approval(profile, profiles, &storage, known_hosts)?;
+    record_profile_launch(profile, profiles, workspace)?;
     let (columns, rows) = crossterm::terminal::size()?;
     let shell = SshShellHandle::start(
         connection,
@@ -488,7 +509,8 @@ fn connect_and_open_shell(
 
 fn connect_and_open_sftp(
     profile: &SessionProfile,
-    profiles: &[SessionProfile],
+    profiles: &mut Vec<SessionProfile>,
+    workspace: &mut WorkspaceStore,
     data_dir: &Path,
     known_hosts: &KnownHostsStore,
 ) -> Result<(), Box<dyn Error>> {
@@ -500,9 +522,45 @@ fn connect_and_open_sftp(
     }
 
     let connection = connect_with_host_key_approval(profile, profiles, &storage, known_hosts)?;
+    record_profile_launch(profile, profiles, workspace)?;
     println!("Connected to {}. Starting SFTP browser.", profile.name);
     sftp_browser::run(connection)?;
     Ok(())
+}
+
+fn record_profile_launch(
+    profile: &SessionProfile,
+    profiles: &mut Vec<SessionProfile>,
+    workspace: &mut WorkspaceStore,
+) -> Result<(), Box<dyn Error>> {
+    let launched_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs()
+        .to_string();
+    workspace.record_session_launch(&profile.id, &launched_at)?;
+    *profiles = workspace.document().sessions.clone();
+    Ok(())
+}
+
+fn format_utc_timestamp(timestamp: u64) -> String {
+    let days = (timestamp / 86_400) as i64;
+    let seconds = timestamp % 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year =
+        day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    let hour = seconds / 3_600;
+    let minute = (seconds % 3_600) / 60;
+    let second = seconds % 60;
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
 }
 
 fn connect_with_host_key_approval(
@@ -560,6 +618,15 @@ fn wait_for_enter() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn formats_unix_timestamps_as_utc() {
+        assert_eq!(super::format_utc_timestamp(0), "1970-01-01 00:00:00 UTC");
+        assert_eq!(
+            super::format_utc_timestamp(1_797_292_800),
+            "2026-12-14 00:00:00 UTC"
+        );
+    }
+
     use super::*;
 
     #[test]

@@ -458,7 +458,7 @@ mod tests {
         store.record_session_launch("prod", "1797206400").unwrap();
         assert_eq!(
             store.document().sessions[0].last_launched_at.as_deref(),
-            Some("2026-12-14T20:00:00Z")
+            Some("1797206400")
         );
         assert_eq!(store.document().history.len(), 1);
         assert_eq!(store.document().history[0].profile_id, "prod");
@@ -476,7 +476,7 @@ mod tests {
             AppSettings::default(),
         )
         .unwrap();
-        store.record_session_launch("first", "2026-12-14T20:00:00Z").unwrap();
+        store.record_session_launch("first", "1797206400").unwrap();
         store.replace(vec![profile("second")], AppSettings::default()).unwrap();
         assert_eq!(store.document().history.len(), 1);
         assert_eq!(store.document().history[0].profile_id, "first");

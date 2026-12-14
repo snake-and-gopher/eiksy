@@ -245,9 +245,10 @@ fn run_menu(profiles: &[SessionProfile], history: &[HistoryEntry]) -> io::Result
                 )
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
-            let help = Paragraph::new(
-                "↑/↓ select  Enter shell  s SFTP  h history  a add  e edit  d delete  i import  q quit",
-            )
+            let help = Paragraph::new(format!(
+                "↑/↓ select  Enter shell  s SFTP  h history ({})  a add  e edit  d delete  i import  q quit",
+                history.len()
+            ))
             .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);
         })?;

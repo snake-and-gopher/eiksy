@@ -674,9 +674,8 @@ mod tests {
             last_launched_at: Some("1797206400".into()),
             ..SessionProfile::default()
         }];
-        let imported = import_openssh_profiles(
-            "Host prod\n HostName prod.example.net\n User deploy\n",
-        );
+        let imported =
+            import_openssh_profiles("Host prod\n HostName prod.example.net\n User deploy\n");
         let merged = merge_imported_profiles(&existing, imported);
         assert_eq!(merged[0].last_launched_at.as_deref(), Some("1797206400"));
     }

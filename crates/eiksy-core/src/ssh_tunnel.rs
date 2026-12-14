@@ -79,6 +79,10 @@ impl ProxyJumpTunnel {
             .local_addr()
             .map_err(|_| ProxyJumpTunnelError::Listener)?;
 
+        // Claim the loopback endpoint before starting the accept worker. This
+        // prevents another local process from winning the first connection.
+        let stream = connect_loopback(address, connect_timeout)?;
+
         let shutdown = Arc::new(AtomicBool::new(false));
         let worker_shutdown = Arc::clone(&shutdown);
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
@@ -104,7 +108,6 @@ impl ProxyJumpTunnel {
             worker: Some(worker),
         };
 
-        let stream = connect_loopback(address, connect_timeout)?;
         match ready_rx.recv_timeout(connect_timeout) {
             Ok(Ok(())) => Ok((stream, guard)),
             Ok(Err(error)) => {

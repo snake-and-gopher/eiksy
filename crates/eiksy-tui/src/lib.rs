@@ -87,12 +87,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 let Some(profile) = profiles.get(index).cloned() else {
                     continue;
                 };
-                if let Err(error) = connect_and_open_shell(
-                    &profile,
-                    &profiles,
-                    &paths.data_dir,
-                    &known_hosts,
-                ) {
+                if let Err(error) =
+                    connect_and_open_shell(&profile, &profiles, &paths.data_dir, &known_hosts)
+                {
                     eprintln!("\nConnection failed: {error}");
                     wait_for_enter()?;
                 }

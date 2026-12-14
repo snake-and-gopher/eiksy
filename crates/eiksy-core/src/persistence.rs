@@ -192,8 +192,7 @@ impl WorkspaceStore {
             document.history.drain(..excess);
         }
         validate_document(&document)?;
-        fs::create_dir_all(&self.directory)
-            .map_err(|e| PersistenceError::Io(e.to_string()))?;
+        fs::create_dir_all(&self.directory).map_err(|e| PersistenceError::Io(e.to_string()))?;
         secure_directory_permissions(&self.directory)?;
         write_document(&self.directory, &document, false)?;
         self.document = document;
@@ -456,12 +455,9 @@ mod tests {
     #[test]
     fn records_session_launch_and_updates_profile_timestamp() {
         let directory = temp_dir();
-        let mut store = WorkspaceStore::create(
-            &directory,
-            vec![profile("prod")],
-            AppSettings::default(),
-        )
-        .unwrap();
+        let mut store =
+            WorkspaceStore::create(&directory, vec![profile("prod")], AppSettings::default())
+                .unwrap();
         store.record_session_launch("prod", "1797206400").unwrap();
         assert_eq!(
             store.document().sessions[0].last_launched_at.as_deref(),
@@ -477,14 +473,13 @@ mod tests {
     #[test]
     fn profile_replacement_preserves_session_history() {
         let directory = temp_dir();
-        let mut store = WorkspaceStore::create(
-            &directory,
-            vec![profile("first")],
-            AppSettings::default(),
-        )
-        .unwrap();
+        let mut store =
+            WorkspaceStore::create(&directory, vec![profile("first")], AppSettings::default())
+                .unwrap();
         store.record_session_launch("first", "1797206400").unwrap();
-        store.replace(vec![profile("second")], AppSettings::default()).unwrap();
+        store
+            .replace(vec![profile("second")], AppSettings::default())
+            .unwrap();
         assert_eq!(store.document().history.len(), 1);
         assert_eq!(store.document().history[0].profile_id, "first");
         let _ = fs::remove_dir_all(directory);

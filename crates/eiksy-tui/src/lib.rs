@@ -3,7 +3,9 @@
 pub mod ssh_terminal;
 
 use std::{
-    env, error::Error, fs,
+    env,
+    error::Error,
+    fs,
     io::{self, Write},
     path::{Path, PathBuf},
     time::Duration,
@@ -109,7 +111,9 @@ impl AppPaths {
         let home = env::var_os("HOME")
             .map(PathBuf::from)
             .or_else(|| env::var_os("USERPROFILE").map(PathBuf::from))
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "home directory is unavailable"))?;
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "home directory is unavailable")
+            })?;
 
         #[cfg(target_os = "windows")]
         let data_dir = env::var_os("APPDATA")
@@ -117,7 +121,10 @@ impl AppPaths {
             .unwrap_or_else(|| home.join("AppData").join("Roaming"))
             .join("Eiksy");
         #[cfg(target_os = "macos")]
-        let data_dir = home.join("Library").join("Application Support").join("Eiksy");
+        let data_dir = home
+            .join("Library")
+            .join("Application Support")
+            .join("Eiksy");
         #[cfg(all(unix, not(target_os = "macos")))]
         let data_dir = env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -168,7 +175,11 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 })
                 .collect();
             let list = List::new(items)
-                .block(Block::default().title(" SSH profiles ").borders(Borders::ALL))
+                .block(
+                Block::default()
+                    .title(" SSH profiles ")
+                    .borders(Borders::ALL),
+            )
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
             let help = Paragraph::new(
@@ -271,7 +282,10 @@ fn connect_and_open_shell(
         },
     )
     .map_err(|error| io::Error::other(format!("cannot start SSH shell: {error:?}")))?;
-    println!("Connected to {}. Press Ctrl+D to close the remote shell.", profile.name);
+    println!(
+        "Connected to {}. Press Ctrl+D to close the remote shell.",
+        profile.name
+    );
     ssh_terminal::run_ssh_terminal(shell)?;
     Ok(())
 }
@@ -348,7 +362,10 @@ mod tests {
         let profiles = merge_imported_profiles(&profiles, imported);
         assert_eq!(profiles.len(), 2);
         assert_eq!(profiles[0].host, "prod.example.net");
-        assert_eq!(profiles[0].authentication_method, eiksy_core::sessions::SshAuthenticationMethod::Password);
+        assert_eq!(
+            profiles[0].authentication_method,
+            eiksy_core::sessions::SshAuthenticationMethod::Password
+        );
         assert_eq!(profiles[0].secret_ref.as_deref(), Some("ssh:prod:password"));
         assert_eq!(profiles[1].id, "staging");
     }

@@ -21,6 +21,8 @@ use ratatui::{
     Terminal,
 };
 
+const MAX_UPLOAD_BYTES: u64 = 16 * 1024 * 1024;
+
 enum WorkerCommand {
     List(String),
     Download { remote: String, local: PathBuf },
@@ -88,8 +90,14 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
                         }
                     }
                     WorkerCommand::Upload { local, remote } => {
-                        let result = fs::read(&local)
-                            .map_err(|_| "could not read local file".to_owned())
+                        let result = fs::metadata(&local)
+                            .map_err(|_| "could not read local file metadata".to_owned())
+                            .and_then(|metadata| {
+                                if metadata.len() > MAX_UPLOAD_BYTES {
+                                    return Err("local file exceeds the 16 MiB transfer limit".to_owned());
+                                }
+                                fs::read(&local).map_err(|_| "could not read local file".to_owned())
+                            })
                             .and_then(|bytes| {
                                 client
                                     .write_file(&remote, &bytes)
@@ -177,7 +185,7 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
             let help = if input_mode.is_some() {
                 Paragraph::new(format!("Path: {input}  · Enter confirm · Esc cancel"))
             } else {
-                Paragraph::new("↑/↓ select · Enter open · Backspace parent · d download · u upload · r refresh · q back")
+                Paragraph::new("↑/↓ select · Enter open · Backspace parent · d download · u upload (may replace remote file) · r refresh · q back")
             }
             .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);

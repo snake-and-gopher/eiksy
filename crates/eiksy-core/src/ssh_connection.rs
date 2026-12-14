@@ -172,7 +172,7 @@ mod tests {
         let directory = temp_dir();
         let storage = SecureStorageManager::new(&directory, TestKeyring::default());
         let profiles = import_openssh_profiles(
-            "Host bastion\n HostName bastion.example.net\n User ops\nHost prod\n HostName prod.example.net\n User deploy\n ProxyJump bastion\n",
+            "Host prod\n HostName prod.example.net\n User deploy\n ProxyJump missing-bastion\n",
         );
         let target = profiles
             .iter()
@@ -187,7 +187,7 @@ mod tests {
             Duration::from_secs(5),
             Duration::from_secs(5),
         );
-        assert!(matches!(result, Err(SshConnectionError::Authentication(_))));
+        assert!(matches!(result, Err(SshConnectionError::Route(SshRouteError::MissingProfile(_)))));
         let _ = std::fs::remove_dir_all(directory);
     }
 

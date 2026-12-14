@@ -21,6 +21,7 @@ const FILE_NAME: &str = "workspace.json";
 const SCHEMA_VERSION: u32 = 1;
 const MAX_WORKSPACE_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_HISTORY_ENTRIES: usize = 100;
+const MAX_UNIX_TIMESTAMP: u64 = 253_402_300_799;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PersistenceError {
@@ -167,9 +168,9 @@ impl WorkspaceStore {
         profile_id: &str,
         launched_at: &str,
     ) -> Result<(), PersistenceError> {
-        if launched_at.parse::<u64>().is_err() {
+        if !valid_unix_timestamp(launched_at) {
             return Err(PersistenceError::InvalidData(
-                "session launch timestamp must be Unix seconds".to_owned(),
+                "session launch timestamp must be a valid Unix timestamp".to_owned(),
             ));
         }
         let mut document = self.document.clone();
@@ -211,6 +212,12 @@ impl WorkspaceStore {
     }
 }
 
+fn valid_unix_timestamp(value: &str) -> bool {
+    value
+        .parse::<u64>()
+        .is_ok_and(|timestamp| timestamp <= MAX_UNIX_TIMESTAMP)
+}
+
 fn validate_document(document: &WorkspaceDocument) -> Result<(), PersistenceError> {
     if document.schema_version != SCHEMA_VERSION {
         return Err(PersistenceError::UnsupportedVersion(
@@ -227,7 +234,7 @@ fn validate_document(document: &WorkspaceDocument) -> Result<(), PersistenceErro
             || entry.profile_id.len() > 256
             || entry.profile_name.trim().is_empty()
             || entry.profile_name.len() > 256
-            || entry.launched_at.parse::<u64>().is_err()
+            || !valid_unix_timestamp(&entry.launched_at)
         {
             return Err(PersistenceError::InvalidData(format!(
                 "session history entry at index {index} is invalid"

@@ -20,7 +20,7 @@ use crossterm::{
 use eiksy_core::{
     persistence::WorkspaceStore,
     secure_storage::OsKeyring,
-    sessions::SessionProfile,
+    sessions::{HistoryEntry, SessionProfile},
     ssh_connection::{connect_ssh_profile, SshConnectionError},
     ssh_profiles::import_openssh_profiles,
     ssh_shell::{SshShellHandle, TerminalSize},
@@ -65,6 +65,7 @@ enum MenuAction {
     EditProfile(usize),
     DeleteProfile(usize),
     ImportSshConfig,
+    ShowHistory,
     Quit,
 }
 
@@ -79,8 +80,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let known_hosts = KnownHostsStore::new(paths.data_dir.join("known_hosts"));
 
     loop {
-        match run_menu(&profiles)? {
+        match run_menu(&profiles, &workspace.document().history)? {
             MenuAction::Quit => return Ok(()),
+            MenuAction::ShowHistory => run_history(&workspace.document().history)?,
             MenuAction::AddProfile => {
                 match create_profile_interactively() {
                     Ok(profile) => {
@@ -193,7 +195,7 @@ impl AppPaths {
     }
 }
 
-fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
+fn run_menu(profiles: &[SessionProfile], history: &[HistoryEntry]) -> io::Result<MenuAction> {
     let _session = TerminalSession::enter()?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
@@ -244,7 +246,7 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
             let help = Paragraph::new(
-                "↑/↓ select  Enter shell  s SFTP files  a add  e edit  d delete  i import  q quit",
+                "↑/↓ select  Enter shell  s SFTP  h history  a add  e edit  d delete  i import  q quit",
             )
             .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);
@@ -268,6 +270,9 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 KeyCode::Char('s') | KeyCode::Char('S') if !profiles.is_empty() => {
                     return Ok(MenuAction::BrowseFiles(selected));
                 }
+                KeyCode::Char('h') | KeyCode::Char('H') => {
+                    return Ok(MenuAction::ShowHistory);
+                }
                 KeyCode::Char('a') | KeyCode::Char('A') => {
                     return Ok(MenuAction::AddProfile);
                 }
@@ -279,6 +284,66 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 }
                 KeyCode::Char('i') | KeyCode::Char('I') => {
                     return Ok(MenuAction::ImportSshConfig);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn run_history(history: &[HistoryEntry]) -> io::Result<()> {
+    let _session = TerminalSession::enter()?;
+    let backend = CrosstermBackend::new(io::stdout());
+    let mut terminal = Terminal::new(backend)?;
+    let mut selected = 0usize;
+    let entries: Vec<ListItem> = history
+        .iter()
+        .rev()
+        .map(|entry| {
+            let timestamp = entry
+                .launched_at
+                .parse::<u64>()
+                .map(format_utc_timestamp)
+                .unwrap_or_else(|_| "unknown time".to_owned());
+            ListItem::new(format!("{}  ·  {}", timestamp, entry.profile_name))
+        })
+        .collect();
+
+    loop {
+        let mut state = ListState::default();
+        if !entries.is_empty() {
+            selected = selected.min(entries.len() - 1);
+            state.select(Some(selected));
+        }
+        terminal.draw(|frame| {
+            let areas = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Min(3), Constraint::Length(3)])
+                .split(frame.area());
+            let list = List::new(entries.clone())
+                .block(
+                    Block::default()
+                        .title(format!(" Recent SSH sessions · {} ", entries.len()))
+                        .borders(Borders::ALL),
+                )
+                .highlight_symbol("▶ ");
+            frame.render_stateful_widget(list, areas[0], &mut state);
+            frame.render_widget(
+                Paragraph::new("↑/↓ select  Esc/q back")
+                    .block(Block::default().borders(Borders::ALL)),
+                areas[1],
+            );
+        })?;
+
+        if let Event::Key(key) = event::read()? {
+            if key.kind != KeyEventKind::Press {
+                continue;
+            }
+            match key.code {
+                KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
+                KeyCode::Up => selected = selected.saturating_sub(1),
+                KeyCode::Down if !entries.is_empty() => {
+                    selected = (selected + 1).min(entries.len() - 1);
                 }
                 _ => {}
             }

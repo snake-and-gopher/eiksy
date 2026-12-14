@@ -358,7 +358,8 @@ impl SshTransport {
             }
         })?;
         validate_authentication_mode(profile.authentication_method, authentication)?;
-        if profile.host.trim().is_empty() || profile.username.trim().is_empty() || profile.port == 0 {
+        if profile.host.trim().is_empty() || profile.username.trim().is_empty() || profile.port == 0
+        {
             return Err(SshTransportError::InvalidProfile(
                 "host, username and port are required",
             ));

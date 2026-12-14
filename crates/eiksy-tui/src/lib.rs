@@ -59,6 +59,9 @@ impl Drop for TerminalSession {
 
 enum MenuAction {
     Connect(usize),
+    AddProfile,
+    EditProfile(usize),
+    DeleteProfile(usize),
     ImportSshConfig,
     Quit,
 }
@@ -76,6 +79,40 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     loop {
         match run_menu(&profiles)? {
             MenuAction::Quit => return Ok(()),
+            MenuAction::AddProfile => {
+                match create_profile_interactively() {
+                    Ok(profile) => {
+                        profiles.push(profile);
+                        persist_profiles(&profiles, &mut workspace)?;
+                        println!("SSH profile created.");
+                    }
+                    Err(error) => eprintln!("Create profile: {error}"),
+                }
+                wait_for_enter()?;
+            }
+            MenuAction::EditProfile(index) => {
+                if let Some(profile) = profiles.get(index).cloned() {
+                    match edit_profile_interactively(&profile) {
+                        Ok(updated) => {
+                            profiles[index] = updated;
+                            persist_profiles(&profiles, &mut workspace)?;
+                            println!("SSH profile updated.");
+                        }
+                        Err(error) => eprintln!("Edit profile: {error}"),
+                    }
+                }
+                wait_for_enter()?;
+            }
+            MenuAction::DeleteProfile(index) => {
+                if let Some(profile) = profiles.get(index) {
+                    if confirm_delete(&profile.name)? {
+                        profiles.remove(index);
+                        persist_profiles(&profiles, &mut workspace)?;
+                        println!("SSH profile deleted.");
+                    }
+                }
+                wait_for_enter()?;
+            }
             MenuAction::ImportSshConfig => {
                 match import_default_ssh_config(&mut profiles, &mut workspace, &paths.ssh_config) {
                     Ok(count) => println!("Imported or updated {count} SSH profile(s)."),
@@ -179,8 +216,10 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 )
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
-            let help = Paragraph::new("↑/↓ select  Enter connect  i import ~/.ssh/config  q quit")
-                .block(Block::default().borders(Borders::ALL));
+            let help = Paragraph::new(
+                "↑/↓ select  Enter connect  a add  e edit  d delete  i import  q quit",
+            )
+            .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);
         })?;
 
@@ -199,6 +238,15 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 KeyCode::Enter if !profiles.is_empty() => {
                     return Ok(MenuAction::Connect(selected));
                 }
+                KeyCode::Char('a') | KeyCode::Char('A') => {
+                    return Ok(MenuAction::AddProfile);
+                }
+                KeyCode::Char('e') | KeyCode::Char('E') if !profiles.is_empty() => {
+                    return Ok(MenuAction::EditProfile(selected));
+                }
+                KeyCode::Char('d') | KeyCode::Char('D') if !profiles.is_empty() => {
+                    return Ok(MenuAction::DeleteProfile(selected));
+                }
                 KeyCode::Char('i') | KeyCode::Char('I') => {
                     return Ok(MenuAction::ImportSshConfig);
                 }
@@ -206,6 +254,148 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
             }
         }
     }
+}
+
+fn persist_profiles(
+    profiles: &[SessionProfile],
+    workspace: &mut WorkspaceStore,
+) -> Result<(), Box<dyn Error>> {
+    let settings = workspace.document().settings.clone();
+    workspace.replace(profiles.to_vec(), settings)?;
+    Ok(())
+}
+
+fn create_profile_interactively() -> Result<SessionProfile, Box<dyn Error>> {
+    println!("\nCreate SSH profile (credentials are configured separately).");
+    let name = prompt_value("Name", "")?;
+    let host = prompt_value("Host", "")?;
+    let port = prompt_value("Port", "22")?;
+    let username = prompt_value("Username", "")?;
+    let id = unique_profile_id(&name, &[])?;
+    let profile = SessionProfile {
+        id,
+        name,
+        protocol_id: "ssh".to_owned(),
+        host,
+        port: parse_port(&port)?,
+        username,
+        ..SessionProfile::default()
+    };
+    validate_profile_fields(&profile)?;
+    Ok(profile)
+}
+
+fn edit_profile_interactively(existing: &SessionProfile) -> Result<SessionProfile, Box<dyn Error>> {
+    println!("\nEdit SSH profile. Leave a value empty to keep it unchanged.");
+    let mut updated = existing.clone();
+    updated.name = prompt_value("Name", &existing.name)?;
+    updated.host = prompt_value("Host", &existing.host)?;
+    let port = prompt_value("Port", &existing.port.to_string())?;
+    updated.port = parse_port(&port)?;
+    updated.username = prompt_value("Username", &existing.username)?;
+    validate_profile_fields(&updated)?;
+    Ok(updated)
+}
+
+fn prompt_value(label: &str, current: &str) -> Result<String, Box<dyn Error>> {
+    if current.is_empty() {
+        print!("{label}: ");
+    } else {
+        print!("{label} [{current}]: ");
+    }
+    io::stdout().flush()?;
+    let mut value = String::new();
+    io::stdin().read_line(&mut value)?;
+    let value = value.trim();
+    Ok(if value.is_empty() {
+        current.to_owned()
+    } else {
+        value.to_owned()
+    })
+}
+
+fn parse_port(value: &str) -> Result<u16, Box<dyn Error>> {
+    let port = value.parse::<u16>()?;
+    if port == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "port must be between 1 and 65535",
+        )
+        .into());
+    }
+    Ok(port)
+}
+
+fn validate_profile_fields(profile: &SessionProfile) -> Result<(), Box<dyn Error>> {
+    if profile.name.trim().is_empty() {
+        return Err(
+            io::Error::new(io::ErrorKind::InvalidInput, "profile name cannot be empty").into(),
+        );
+    }
+    if profile.host.trim().is_empty()
+        || profile.host.chars().any(char::is_whitespace)
+        || profile.host.contains('/')
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "host must be a hostname or IP address",
+        )
+        .into());
+    }
+    if profile.username.trim().is_empty() || profile.username.chars().any(char::is_whitespace) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "username cannot be empty or contain whitespace",
+        )
+        .into());
+    }
+    if profile.port == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "port must be between 1 and 65535",
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn unique_profile_id(name: &str, existing: &[SessionProfile]) -> Result<String, Box<dyn Error>> {
+    let slug: String = name
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() {
+                character
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let base = slug.trim_matches('-');
+    let base = if base.is_empty() {
+        "ssh-profile".to_owned()
+    } else {
+        base.to_owned()
+    };
+    let mut candidate = base.clone();
+    let mut suffix = 2usize;
+    while existing.iter().any(|profile| profile.id == candidate) {
+        candidate = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+    Ok(candidate)
+}
+
+fn confirm_delete(name: &str) -> io::Result<bool> {
+    print!("Delete SSH profile '{name}'? [y/N] ");
+    io::stdout().flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    Ok(matches!(
+        answer.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ))
 }
 
 fn import_default_ssh_config(
@@ -336,6 +526,42 @@ fn wait_for_enter() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_ids_are_unique_and_stable() {
+        let existing = vec![SessionProfile {
+            id: "production".into(),
+            ..SessionProfile::default()
+        }];
+        assert_eq!(
+            unique_profile_id("Production", &existing).unwrap(),
+            "production-2"
+        );
+        assert_eq!(
+            unique_profile_id("Staging EU", &existing).unwrap(),
+            "staging-eu"
+        );
+        assert_eq!(
+            unique_profile_id("Рабочий сервер", &existing).unwrap(),
+            "ssh-profile"
+        );
+    }
+
+    #[test]
+    fn profile_validation_rejects_invalid_host_and_port() {
+        let mut profile = SessionProfile {
+            name: "Production".into(),
+            protocol_id: "ssh".into(),
+            host: "bad host".into(),
+            port: 22,
+            username: "deploy".into(),
+            ..SessionProfile::default()
+        };
+        assert!(validate_profile_fields(&profile).is_err());
+        profile.host = "prod.example.net".into();
+        profile.port = 0;
+        assert!(validate_profile_fields(&profile).is_err());
+    }
 
     #[test]
     fn profile_import_updates_existing_aliases_without_duplicates() {

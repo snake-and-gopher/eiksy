@@ -9,6 +9,14 @@ use std::{
 const MAX_REMOTE_PATH_BYTES: usize = 4096;
 const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 
+/// Metadata for one remote directory entry. File contents are never loaded while listing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SftpDirectoryEntry {
+    pub name: String,
+    pub is_directory: bool,
+    pub size: Option<u64>,
+}
+
 pub struct SftpClient {
     sftp: Sftp,
 }
@@ -43,19 +51,32 @@ impl SftpClient {
     }
 
     pub fn list_directory(&self, path: &str) -> Result<Vec<String>, SftpError> {
+        self.list_directory_entries(path)
+            .map(|entries| entries.into_iter().map(|entry| entry.name).collect())
+    }
+
+    /// List names and basic metadata without reading file contents.
+    pub fn list_directory_entries(&self, path: &str) -> Result<Vec<SftpDirectoryEntry>, SftpError> {
         let entries = self
             .sftp
             .readdir(validate_path(path)?)
             .map_err(|_| SftpError::Io)?;
-        entries
-            .into_iter()
-            .map(|(path, _)| {
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .map(str::to_owned)
-                    .ok_or(SftpError::Io)
-            })
-            .collect()
+        let mut result = Vec::new();
+        for (entry_path, stat) in entries {
+            let Some(name) = entry_path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if name == "." || name == ".." {
+                continue;
+            }
+            let permissions = stat.perm.unwrap_or_default();
+            result.push(SftpDirectoryEntry {
+                name: name.to_owned(),
+                is_directory: permissions & 0o170000 == 0o040000,
+                size: stat.size,
+            });
+        }
+        Ok(result)
     }
 
     pub fn read_file(&self, path: &str) -> Result<Vec<u8>, SftpError> {

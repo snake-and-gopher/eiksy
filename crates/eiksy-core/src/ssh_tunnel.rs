@@ -10,8 +10,7 @@ use std::{
     net::{Shutdown, SocketAddr, TcpListener, TcpStream},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc,
-        Arc,
+        mpsc, Arc,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -70,8 +69,8 @@ impl ProxyJumpTunnel {
             return Err(ProxyJumpTunnelError::InvalidTimeout);
         }
 
-        let listener = TcpListener::bind(("127.0.0.1", 0))
-            .map_err(|_| ProxyJumpTunnelError::Listener)?;
+        let listener =
+            TcpListener::bind(("127.0.0.1", 0)).map_err(|_| ProxyJumpTunnelError::Listener)?;
         listener
             .set_nonblocking(true)
             .map_err(|_| ProxyJumpTunnelError::Listener)?;

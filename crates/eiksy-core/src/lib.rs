@@ -1,6 +1,7 @@
 //! Shared, UI-independent Eiksy contracts and application capabilities.
 pub mod operation;
-pub mod persistence;\npub mod runtime_sessions;
+pub mod persistence;
+pub mod runtime_sessions;
 pub mod secure_storage;
 pub mod sessions;
 pub mod settings;

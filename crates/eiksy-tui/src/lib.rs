@@ -285,9 +285,7 @@ fn create_profile_interactively() -> Result<SessionProfile, Box<dyn Error>> {
     Ok(profile)
 }
 
-fn edit_profile_interactively(
-    existing: &SessionProfile,
-) -> Result<SessionProfile, Box<dyn Error>> {
+fn edit_profile_interactively(existing: &SessionProfile) -> Result<SessionProfile, Box<dyn Error>> {
     println!("\nEdit SSH profile. Leave a value empty to keep it unchanged.");
     let mut updated = existing.clone();
     updated.name = prompt_value("Name", &existing.name)?;
@@ -319,26 +317,44 @@ fn prompt_value(label: &str, current: &str) -> Result<String, Box<dyn Error>> {
 fn parse_port(value: &str) -> Result<u16, Box<dyn Error>> {
     let port = value.parse::<u16>()?;
     if port == 0 {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "port must be between 1 and 65535").into());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "port must be between 1 and 65535",
+        )
+        .into());
     }
     Ok(port)
 }
 
 fn validate_profile_fields(profile: &SessionProfile) -> Result<(), Box<dyn Error>> {
     if profile.name.trim().is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "profile name cannot be empty").into());
+        return Err(
+            io::Error::new(io::ErrorKind::InvalidInput, "profile name cannot be empty").into(),
+        );
     }
     if profile.host.trim().is_empty()
         || profile.host.chars().any(char::is_whitespace)
         || profile.host.contains('/')
     {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "host must be a hostname or IP address").into());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "host must be a hostname or IP address",
+        )
+        .into());
     }
     if profile.username.trim().is_empty() || profile.username.chars().any(char::is_whitespace) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "username cannot be empty or contain whitespace").into());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "username cannot be empty or contain whitespace",
+        )
+        .into());
     }
     if profile.port == 0 {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "port must be between 1 and 65535").into());
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "port must be between 1 and 65535",
+        )
+        .into());
     }
     Ok(())
 }
@@ -348,7 +364,13 @@ fn unique_profile_id(name: &str, existing: &[SessionProfile]) -> Result<String, 
         .trim()
         .to_ascii_lowercase()
         .chars()
-        .map(|character| if character.is_ascii_alphanumeric() { character } else { '-' })
+        .map(|character| {
+            if character.is_ascii_alphanumeric() {
+                character
+            } else {
+                '-'
+            }
+        })
         .collect();
     let base = slug.trim_matches('-');
     let base = if base.is_empty() {
@@ -370,7 +392,10 @@ fn confirm_delete(name: &str) -> io::Result<bool> {
     io::stdout().flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
-    Ok(matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
+    Ok(matches!(
+        answer.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ))
 }
 
 fn import_default_ssh_config(
@@ -508,9 +533,18 @@ mod tests {
             id: "production".into(),
             ..SessionProfile::default()
         }];
-        assert_eq!(unique_profile_id("Production", &existing).unwrap(), "production-2");
-        assert_eq!(unique_profile_id("Staging EU", &existing).unwrap(), "staging-eu");
-        assert_eq!(unique_profile_id("Рабочий сервер", &existing).unwrap(), "ssh-profile");
+        assert_eq!(
+            unique_profile_id("Production", &existing).unwrap(),
+            "production-2"
+        );
+        assert_eq!(
+            unique_profile_id("Staging EU", &existing).unwrap(),
+            "staging-eu"
+        );
+        assert_eq!(
+            unique_profile_id("Рабочий сервер", &existing).unwrap(),
+            "ssh-profile"
+        );
     }
 
     #[test]

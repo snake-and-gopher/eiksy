@@ -91,7 +91,9 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
                             .map_err(|_| "could not read local file metadata".to_owned())
                             .and_then(|metadata| {
                                 if metadata.len() > MAX_UPLOAD_BYTES {
-                                    return Err("local file exceeds the 16 MiB transfer limit".to_owned());
+                                    return Err(
+                                        "local file exceeds the 16 MiB transfer limit".to_owned()
+                                    );
                                 }
                                 fs::read(&local).map_err(|_| "could not read local file".to_owned())
                             })

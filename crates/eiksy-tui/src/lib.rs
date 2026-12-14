@@ -220,12 +220,11 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 .iter()
                 .map(|profile| {
                     ListItem::new(format!(
-                        "{}  {}@{}:{}{}",
+                        "{}  {}@{}:{}{}{}",
                         profile.name,
                         profile.username,
                         profile.host,
                         profile.port,
-                        "{}{}",
                         if profile.options.contains_key("ssh.proxy_jump") {
                             "  [ProxyJump]"
                         } else {
@@ -622,7 +621,7 @@ mod tests {
     fn formats_unix_timestamps_as_utc() {
         assert_eq!(super::format_utc_timestamp(0), "1970-01-01 00:00:00 UTC");
         assert_eq!(
-            super::format_utc_timestamp(1_797_292_800),
+            super::format_utc_timestamp(1_797_206_400),
             "2026-12-14 00:00:00 UTC"
         );
     }

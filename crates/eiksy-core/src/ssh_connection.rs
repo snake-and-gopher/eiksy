@@ -187,7 +187,10 @@ mod tests {
             Duration::from_secs(5),
             Duration::from_secs(5),
         );
-        assert!(matches!(result, Err(SshConnectionError::Route(SshRouteError::MissingProfile(_)))));
+        assert!(matches!(
+            result,
+            Err(SshConnectionError::Route(SshRouteError::MissingProfile(_)))
+        ));
         let _ = std::fs::remove_dir_all(directory);
     }
 

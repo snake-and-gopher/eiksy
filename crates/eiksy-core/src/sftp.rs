@@ -56,10 +56,7 @@ impl SftpClient {
     }
 
     /// List names and basic metadata without reading file contents.
-    pub fn list_directory_entries(
-        &self,
-        path: &str,
-    ) -> Result<Vec<SftpDirectoryEntry>, SftpError> {
+    pub fn list_directory_entries(&self, path: &str) -> Result<Vec<SftpDirectoryEntry>, SftpError> {
         let entries = self
             .sftp
             .readdir(validate_path(path)?)

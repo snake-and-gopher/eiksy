@@ -213,18 +213,34 @@ fn import_default_ssh_config(
         return Ok(0);
     }
 
-    let mut merged = profiles.clone();
-    for profile in imported {
-        if let Some(existing) = merged.iter_mut().find(|item| item.id == profile.id) {
-            *existing = profile;
-        } else {
-            merged.push(profile);
-        }
-    }
+    let imported_count = imported.len();
+    let merged = merge_imported_profiles(profiles, imported);
     let settings = workspace.document().settings.clone();
     workspace.replace(merged.clone(), settings)?;
     *profiles = merged;
-    Ok(profiles.len())
+    Ok(imported_count)
+}
+
+fn merge_imported_profiles(
+    existing_profiles: &[SessionProfile],
+    imported_profiles: Vec<SessionProfile>,
+) -> Vec<SessionProfile> {
+    let mut merged = existing_profiles.to_vec();
+    for mut imported in imported_profiles {
+        if let Some(existing) = merged.iter().find(|item| item.id == imported.id) {
+            // Config refresh updates connection metadata but never silently
+            // replaces a user's explicit authentication choice or secret refs.
+            imported.authentication_method = existing.authentication_method;
+            imported.secret_ref = existing.secret_ref.clone();
+            imported.private_key_passphrase_ref = existing.private_key_passphrase_ref.clone();
+            if let Some(target) = merged.iter_mut().find(|item| item.id == imported.id) {
+                *target = imported;
+            }
+        } else {
+            merged.push(imported);
+        }
+    }
+    merged
 }
 
 fn connect_and_open_shell(
@@ -327,15 +343,13 @@ mod tests {
         let imported = import_openssh_profiles(
             "Host prod\n HostName prod.example.net\n User deploy\n\nHost staging\n HostName staging.example.net\n User deploy\n",
         );
-        for profile in imported {
-            if let Some(existing) = profiles.iter_mut().find(|item| item.id == profile.id) {
-                *existing = profile;
-            } else {
-                profiles.push(profile);
-            }
-        }
+        profiles[0].authentication_method = eiksy_core::sessions::SshAuthenticationMethod::Password;
+        profiles[0].secret_ref = Some("ssh:prod:password".into());
+        let profiles = merge_imported_profiles(&profiles, imported);
         assert_eq!(profiles.len(), 2);
         assert_eq!(profiles[0].host, "prod.example.net");
+        assert_eq!(profiles[0].authentication_method, eiksy_core::sessions::SshAuthenticationMethod::Password);
+        assert_eq!(profiles[0].secret_ref.as_deref(), Some("ssh:prod:password"));
         assert_eq!(profiles[1].id, "staging");
     }
 }

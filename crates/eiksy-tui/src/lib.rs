@@ -702,9 +702,18 @@ fn connect_and_open_shell(
             return Err(error);
         }
     };
-    record_profile_launch(profile, profiles, workspace)?;
+    if let Err(error) = record_profile_launch(profile, profiles, workspace) {
+        runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
+        return Err(error);
+    }
+    let (columns, rows) = match crossterm::terminal::size() {
+        Ok(size) => size,
+        Err(error) => {
+            runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
+            return Err(error.into());
+        }
+    };
     runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
-    let (columns, rows) = crossterm::terminal::size()?;
     let shell = match SshShellHandle::start(
         connection,
         TerminalSize {

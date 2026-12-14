@@ -1,5 +1,6 @@
 //! Terminal-first application adapter. Business rules and security decisions
 //! stay in the shared core; this module only coordinates user interaction.
+pub mod sftp_browser;
 pub mod ssh_terminal;
 
 use std::{
@@ -59,6 +60,7 @@ impl Drop for TerminalSession {
 
 enum MenuAction {
     Connect(usize),
+    BrowseFiles(usize),
     AddProfile,
     EditProfile(usize),
     DeleteProfile(usize),
@@ -128,6 +130,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     connect_and_open_shell(&profile, &profiles, &paths.data_dir, &known_hosts)
                 {
                     eprintln!("\nConnection failed: {error}");
+                    wait_for_enter()?;
+                }
+            }
+            MenuAction::BrowseFiles(index) => {
+                let Some(profile) = profiles.get(index).cloned() else {
+                    continue;
+                };
+                if let Err(error) =
+                    connect_and_open_sftp(&profile, &profiles, &paths.data_dir, &known_hosts)
+                {
+                    eprintln!("\nSFTP failed: {error}");
                     wait_for_enter()?;
                 }
             }
@@ -217,7 +230,7 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
             let help = Paragraph::new(
-                "↑/↓ select  Enter connect  a add  e edit  d delete  i import  q quit",
+                "↑/↓ select  Enter shell  s SFTP files  a add  e edit  d delete  i import  q quit",
             )
             .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);
@@ -237,6 +250,9 @@ fn run_menu(profiles: &[SessionProfile]) -> io::Result<MenuAction> {
                 }
                 KeyCode::Enter if !profiles.is_empty() => {
                     return Ok(MenuAction::Connect(selected));
+                }
+                KeyCode::Char('s') | KeyCode::Char('S') if !profiles.is_empty() => {
+                    return Ok(MenuAction::BrowseFiles(selected));
                 }
                 KeyCode::Char('a') | KeyCode::Char('A') => {
                     return Ok(MenuAction::AddProfile);
@@ -467,6 +483,25 @@ fn connect_and_open_shell(
         profile.name
     );
     ssh_terminal::run_ssh_terminal(shell)?;
+    Ok(())
+}
+
+fn connect_and_open_sftp(
+    profile: &SessionProfile,
+    profiles: &[SessionProfile],
+    data_dir: &Path,
+    known_hosts: &KnownHostsStore,
+) -> Result<(), Box<dyn Error>> {
+    let mut storage = SecureStorageManager::new(data_dir, OsKeyring);
+    match storage.state() {
+        SecureStorageState::Uninitialized => storage.initialize()?,
+        SecureStorageState::Locked => storage.unlock()?,
+        SecureStorageState::Unlocked => {}
+    }
+
+    let connection = connect_with_host_key_approval(profile, profiles, &storage, known_hosts)?;
+    println!("Connected to {}. Starting SFTP browser.", profile.name);
+    sftp_browser::run(connection)?;
     Ok(())
 }
 

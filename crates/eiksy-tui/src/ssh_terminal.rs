@@ -24,9 +24,17 @@ impl Drop for RawTerminal {
     }
 }
 
+/// Result of leaving an attached SSH terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SshTerminalExit {
+    RemoteClosed,
+    LocalDisconnect,
+}
+
 /// Attach the local terminal to an already authenticated core shell.
+/// Ctrl+Shift+Q disconnects locally without sending input to the remote shell.
 /// Local raw mode is restored on every return path.
-pub fn run_ssh_terminal(shell: SshShellHandle) -> io::Result<()> {
+pub fn run_ssh_terminal(shell: SshShellHandle) -> io::Result<SshTerminalExit> {
     let _terminal = RawTerminal::enter()?;
     let mut stdout = io::stdout();
     let (columns, rows) = crossterm::terminal::size()?;
@@ -38,10 +46,17 @@ pub fn run_ssh_terminal(shell: SshShellHandle) -> io::Result<()> {
         .map_err(map_shell_error)?;
 
     let mut finished = false;
+    let mut local_disconnect = false;
+    let mut remote_closed = false;
     while !finished {
         if event::poll(Duration::from_millis(8))? {
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
+                    if is_disconnect_key(key) {
+                        local_disconnect = true;
+                        finished = true;
+                        break;
+                    }
                     if let Some(bytes) = encode_key(key) {
                         shell.send_input(&bytes).map_err(map_shell_error)?;
                     }
@@ -65,6 +80,7 @@ pub fn run_ssh_terminal(shell: SshShellHandle) -> io::Result<()> {
                     stdout.flush()?;
                 }
                 Ok(SshShellEvent::Exited { .. }) => {
+                    remote_closed = true;
                     finished = true;
                     break;
                 }
@@ -80,7 +96,19 @@ pub fn run_ssh_terminal(shell: SshShellHandle) -> io::Result<()> {
         }
     }
 
-    shell.close().map_err(map_shell_error)
+    shell.close().map_err(map_shell_error)?;
+    Ok(if local_disconnect {
+        SshTerminalExit::LocalDisconnect
+    } else if remote_closed {
+        SshTerminalExit::RemoteClosed
+    } else {
+        SshTerminalExit::RemoteClosed
+    })
+}
+
+fn is_disconnect_key(key: KeyEvent) -> bool {
+    key.code == KeyCode::Char('q')
+        && key.modifiers.contains(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
 }
 
 fn map_shell_error(error: SshShellError) -> io::Error {
@@ -156,6 +184,16 @@ mod tests {
             encode_key(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
             Some(vec![3])
         );
+    }
+
+    #[test]
+    fn local_disconnect_hotkey_is_not_forwarded_to_remote_shell() {
+        assert!(is_disconnect_key(key(
+            KeyCode::Char('q'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+        )));
+        assert!(!is_disconnect_key(key(KeyCode::Char('q'), KeyModifiers::CONTROL)));
+        assert!(!is_disconnect_key(key(KeyCode::Char('q'), KeyModifiers::NONE)));
     }
 
     #[test]

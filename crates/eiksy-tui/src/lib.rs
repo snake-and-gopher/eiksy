@@ -19,6 +19,7 @@ use crossterm::{
 };
 use eiksy_core::{
     persistence::WorkspaceStore,
+    runtime_sessions::{RuntimeSessionManager, RuntimeSessionState},
     secure_storage::OsKeyring,
     sessions::{HistoryEntry, SessionProfile},
     ssh_connection::{connect_ssh_profile, SshConnectionError},
@@ -66,6 +67,7 @@ enum MenuAction {
     DeleteProfile(usize),
     ImportSshConfig,
     ShowHistory,
+    ShowRuntimeSessions,
     Quit,
 }
 
@@ -78,11 +80,39 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     workspace.save()?;
     let mut profiles = workspace.document().sessions.clone();
     let known_hosts = KnownHostsStore::new(paths.data_dir.join("known_hosts"));
+    let mut runtime_sessions = RuntimeSessionManager::new();
 
     loop {
-        match run_menu(&profiles, &workspace.document().history)? {
+        match run_menu(&profiles, &workspace.document().history, runtime_sessions.len())? {
             MenuAction::Quit => return Ok(()),
             MenuAction::ShowHistory => run_history(&workspace.document().history)?,
+            MenuAction::ShowRuntimeSessions => {
+                if let Some(session_id) = run_runtime_sessions(&mut runtime_sessions, &profiles)? {
+                    let profile_id = runtime_sessions
+                        .get(&session_id)
+                        .map(|session| session.profile_id.clone());
+                    if let Some(profile) = profile_id
+                        .and_then(|id| profiles.iter().find(|profile| profile.id == id).cloned())
+                    {
+                        if let Err(error) = connect_and_open_shell(
+                            &profile,
+                            &mut profiles,
+                            &mut workspace,
+                            &paths.data_dir,
+                            &known_hosts,
+                            &mut runtime_sessions,
+                            Some(session_id),
+                        ) {
+                            eprintln!("\nReconnect failed: {error}");
+                            wait_for_enter()?;
+                        }
+                    } else {
+                        eprintln!("The profile for this runtime session no longer exists.");
+                        runtime_sessions.close(&session_id)?;
+                        wait_for_enter()?;
+                    }
+                }
+            }
             MenuAction::AddProfile => {
                 match create_profile_interactively() {
                     Ok(profile) => {
@@ -134,6 +164,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &mut workspace,
                     &paths.data_dir,
                     &known_hosts,
+                    &mut runtime_sessions,
+                    None,
                 ) {
                     eprintln!("\nConnection failed: {error}");
                     wait_for_enter()?;
@@ -195,7 +227,7 @@ impl AppPaths {
     }
 }
 
-fn run_menu(profiles: &[SessionProfile], history: &[HistoryEntry]) -> io::Result<MenuAction> {
+fn run_menu(profiles: &[SessionProfile], history: &[HistoryEntry], runtime_count: usize) -> io::Result<MenuAction> {
     let _session = TerminalSession::enter()?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
@@ -246,8 +278,9 @@ fn run_menu(profiles: &[SessionProfile], history: &[HistoryEntry]) -> io::Result
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
             let help = Paragraph::new(format!(
-                "↑/↓ select  Enter shell  s SFTP  h history ({})  a add  e edit  d delete  i import  q quit",
-                history.len()
+                "↑/↓ select  Enter shell  s SFTP  h history ({})  r sessions ({})  a add  e edit  d delete  i import  q quit",
+                history.len(),
+                runtime_count
             ))
             .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);
@@ -273,6 +306,9 @@ fn run_menu(profiles: &[SessionProfile], history: &[HistoryEntry]) -> io::Result
                 }
                 KeyCode::Char('h') | KeyCode::Char('H') => {
                     return Ok(MenuAction::ShowHistory);
+                }
+                KeyCode::Char('r') | KeyCode::Char('R') => {
+                    return Ok(MenuAction::ShowRuntimeSessions);
                 }
                 KeyCode::Char('a') | KeyCode::Char('A') => {
                     return Ok(MenuAction::AddProfile);
@@ -350,6 +386,105 @@ fn run_history(history: &[HistoryEntry]) -> io::Result<()> {
             }
         }
     }
+}
+
+
+fn run_runtime_sessions(
+    manager: &mut RuntimeSessionManager,
+    profiles: &[SessionProfile],
+) -> io::Result<Option<String>> {
+    let _session = TerminalSession::enter()?;
+    let backend = CrosstermBackend::new(io::stdout());
+    let mut terminal = Terminal::new(backend)?;
+    let mut selected = 0usize;
+
+    loop {
+        let sessions: Vec<(String, String, bool)> = manager
+            .list()
+            .into_iter()
+            .map(|session| {
+                let profile_exists = profiles.iter().any(|profile| profile.id == session.profile_id);
+                (
+                    session.id.clone(),
+                    format!(
+                        "{}  ·  {}  ·  {:?}{}",
+                        session.profile_name,
+                        session.profile_id,
+                        session.state,
+                        if profile_exists { "" } else { "  [profile missing]" }
+                    ),
+                    profile_exists && session.state == RuntimeSessionState::Disconnected,
+                )
+            })
+            .collect();
+        let items: Vec<ListItem> = sessions
+            .iter()
+            .map(|(_, label, _)| ListItem::new(label.clone()))
+            .collect();
+        let mut state = ListState::default();
+        if !items.is_empty() {
+            selected = selected.min(items.len() - 1);
+            state.select(Some(selected));
+        }
+
+        terminal.draw(|frame| {
+            let areas = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Min(3), Constraint::Length(3)])
+                .split(frame.area());
+            let list = List::new(items.clone())
+                .block(
+                    Block::default()
+                        .title(format!(" Runtime SSH sessions · {} ", items.len()))
+                        .borders(Borders::ALL),
+                )
+                .highlight_symbol("▶ ");
+            frame.render_stateful_widget(list, areas[0], &mut state);
+            frame.render_widget(
+                Paragraph::new("↑/↓ select  Enter reconnect  d close record  Esc/q back")
+                    .block(Block::default().borders(Borders::ALL)),
+                areas[1],
+            );
+        })?;
+
+        if let Event::Key(key) = event::read()? {
+            if key.kind != KeyEventKind::Press {
+                continue;
+            }
+            match key.code {
+                KeyCode::Char('q') | KeyCode::Esc => return Ok(None),
+                KeyCode::Up => selected = selected.saturating_sub(1),
+                KeyCode::Down if !items.is_empty() => {
+                    selected = (selected + 1).min(items.len() - 1);
+                }
+                KeyCode::Enter if sessions.get(selected).is_some_and(|item| item.2) => {
+                    return Ok(sessions.get(selected).map(|item| item.0.clone()));
+                }
+                KeyCode::Char('d') | KeyCode::Char('D') => {
+                    if let Some((id, _, _)) = sessions.get(selected) {
+                        manager.close(id).map_err(|error| {
+                            io::Error::other(format!("cannot close runtime session: {error}"))
+                        })?;
+                        selected = selected.saturating_sub(1);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+fn current_unix_timestamp() -> Result<u64, Box<dyn Error>> {
+    Ok(std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs())
+}
+
+fn new_runtime_session_id(profile_id: &str) -> Result<String, Box<dyn Error>> {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    Ok(format!("{profile_id}-{nonce:x}"))
 }
 
 fn persist_profiles(
@@ -542,6 +677,8 @@ fn connect_and_open_shell(
     workspace: &mut WorkspaceStore,
     data_dir: &Path,
     known_hosts: &KnownHostsStore,
+    runtime_sessions: &mut RuntimeSessionManager,
+    reconnect_id: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
     let mut storage = SecureStorageManager::new(data_dir, OsKeyring);
     match storage.state() {
@@ -550,22 +687,45 @@ fn connect_and_open_shell(
         SecureStorageState::Unlocked => {}
     }
 
-    let connection = connect_with_host_key_approval(profile, profiles, &storage, known_hosts)?;
+    let runtime_id = if let Some(id) = reconnect_id {
+        runtime_sessions.begin_reconnect(&id)?;
+        id
+    } else {
+        let id = new_runtime_session_id(&profile.id)?;
+        runtime_sessions.begin(id.clone(), profile.id.clone(), profile.name.clone())?;
+        id
+    };
+    let connection = match connect_with_host_key_approval(profile, profiles, &storage, known_hosts) {
+        Ok(connection) => connection,
+        Err(error) => {
+            runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
+            return Err(error);
+        }
+    };
     record_profile_launch(profile, profiles, workspace)?;
+    runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
     let (columns, rows) = crossterm::terminal::size()?;
-    let shell = SshShellHandle::start(
+    let shell = match SshShellHandle::start(
         connection,
         TerminalSize {
             columns: u32::from(columns),
             rows: u32::from(rows),
         },
-    )
-    .map_err(|error| io::Error::other(format!("cannot start SSH shell: {error:?}")))?;
+    ) {
+        Ok(shell) => shell,
+        Err(error) => {
+            runtime_sessions.mark_disconnected(&runtime_id, current_unix_timestamp()?)?;
+            return Err(io::Error::other(format!("cannot start SSH shell: {error:?}")).into());
+        }
+    };
     println!(
-        "Connected to {}. Press Ctrl+D to close the remote shell.",
+        "Connected to {}. Press Ctrl+Shift+Q to disconnect and return to Eiksy.",
         profile.name
     );
-    ssh_terminal::run_ssh_terminal(shell)?;
+    let terminal_result = ssh_terminal::run_ssh_terminal(shell);
+    runtime_sessions.mark_disconnected(&runtime_id, current_unix_timestamp()?)?;
+    terminal_result?;
+    println!("SSH session disconnected. Use 'r' to reconnect or close its runtime record.");
     Ok(())
 }
 

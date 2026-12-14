@@ -64,8 +64,8 @@ pub fn connect_ssh_profile<K: MasterKeyProvider + Clone>(
     for index in 0..route_profiles.len().saturating_sub(1) {
         let hop = route_profiles[index];
         let next = route_profiles[index + 1];
-        let authentication = resolve_ssh_authentication(hop, storage)
-            .map_err(SshConnectionError::Authentication)?;
+        let authentication =
+            resolve_ssh_authentication(hop, storage).map_err(SshConnectionError::Authentication)?;
         let upstream = match forwarded_stream.take() {
             Some(stream) => SshTransport::connect_over_stream(
                 hop,
@@ -84,20 +84,15 @@ pub fn connect_ssh_profile<K: MasterKeyProvider + Clone>(
         }
         .map_err(SshConnectionError::Transport)?;
 
-        let (stream, tunnel) = ProxyJumpTunnel::open(
-            upstream,
-            &next.host,
-            next.port,
-            connect_timeout,
-            io_timeout,
-        )
-        .map_err(SshConnectionError::ProxyJumpTunnel)?;
+        let (stream, tunnel) =
+            ProxyJumpTunnel::open(upstream, &next.host, next.port, connect_timeout, io_timeout)
+                .map_err(SshConnectionError::ProxyJumpTunnel)?;
         forwarded_stream = Some(stream);
         tunnels.push(tunnel);
     }
 
-    let authentication = resolve_ssh_authentication(profile, storage)
-        .map_err(SshConnectionError::Authentication)?;
+    let authentication =
+        resolve_ssh_authentication(profile, storage).map_err(SshConnectionError::Authentication)?;
     let mut connection = match forwarded_stream {
         Some(stream) => SshTransport::connect_over_stream(
             profile,

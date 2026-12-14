@@ -126,15 +126,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 let Some(profile) = profiles.get(index).cloned() else {
                     continue;
                 };
-                if let Err(error) =
-                    connect_and_open_shell(
-                        &profile,
-                        &mut profiles,
-                        &mut workspace,
-                        &paths.data_dir,
-                        &known_hosts,
-                    )
-                {
+                if let Err(error) = connect_and_open_shell(
+                    &profile,
+                    &mut profiles,
+                    &mut workspace,
+                    &paths.data_dir,
+                    &known_hosts,
+                ) {
                     eprintln!("\nConnection failed: {error}");
                     wait_for_enter()?;
                 }
@@ -143,15 +141,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 let Some(profile) = profiles.get(index).cloned() else {
                     continue;
                 };
-                if let Err(error) =
-                    connect_and_open_sftp(
-                        &profile,
-                        &mut profiles,
-                        &mut workspace,
-                        &paths.data_dir,
-                        &known_hosts,
-                    )
-                {
+                if let Err(error) = connect_and_open_sftp(
+                    &profile,
+                    &mut profiles,
+                    &mut workspace,
+                    &paths.data_dir,
+                    &known_hosts,
+                ) {
                     eprintln!("\nSFTP failed: {error}");
                     wait_for_enter()?;
                 }
@@ -551,8 +547,7 @@ fn format_utc_timestamp(timestamp: u64) -> String {
     let year_of_era =
         (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let mut year = year_of_era + era * 400;
-    let day_of_year =
-        day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_prime = (5 * day_of_year + 2) / 153;
     let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
     let month = month_prime + if month_prime < 10 { 3 } else { -9 };

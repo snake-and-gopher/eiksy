@@ -142,6 +142,22 @@ impl RuntimeSessionManager {
         Ok(())
     }
 
+    /// Record a failed initial or reconnect attempt without claiming success.
+    pub fn mark_connect_failed(
+        &mut self,
+        id: &str,
+        failed_at: u64,
+    ) -> Result<(), RuntimeSessionError> {
+        validate_timestamp(failed_at)?;
+        let session = self.sessions.get_mut(id).ok_or(RuntimeSessionError::NotFound)?;
+        if session.state != RuntimeSessionState::Connecting {
+            return Err(RuntimeSessionError::InvalidTransition);
+        }
+        session.state = RuntimeSessionState::Disconnected;
+        session.disconnected_at = Some(failed_at);
+        Ok(())
+    }
+
     /// Start a new connection attempt for an existing disconnected session.
     pub fn begin_reconnect(&mut self, id: &str) -> Result<(), RuntimeSessionError> {
         let session = self.sessions.get_mut(id).ok_or(RuntimeSessionError::NotFound)?;
@@ -232,13 +248,12 @@ mod tests {
         let mut manager = manager_with_connected_session();
         manager.mark_disconnected("session-1", 200).unwrap();
         manager.begin_reconnect("session-1").unwrap();
-        manager.mark_disconnected("session-1", 300).unwrap_err();
-        // A failed connect attempt is explicitly returned to the disconnected
-        // state by the caller, without fabricating a successful connection.
+        manager.mark_connect_failed("session-1", 300).unwrap();
         assert_eq!(
             manager.get("session-1").unwrap().state,
-            RuntimeSessionState::Connecting
+            RuntimeSessionState::Disconnected
         );
+        assert_eq!(manager.get("session-1").unwrap().disconnected_at, Some(300));
     }
 
     #[test]

@@ -167,9 +167,9 @@ impl WorkspaceStore {
         profile_id: &str,
         launched_at: &str,
     ) -> Result<(), PersistenceError> {
-        if launched_at.trim().is_empty() {
+        if launched_at.parse::<u64>().is_err() {
             return Err(PersistenceError::InvalidData(
-                "session launch timestamp cannot be empty".to_owned(),
+                "session launch timestamp must be Unix seconds".to_owned(),
             ));
         }
         let mut document = self.document.clone();
@@ -216,6 +216,23 @@ fn validate_document(document: &WorkspaceDocument) -> Result<(), PersistenceErro
         return Err(PersistenceError::UnsupportedVersion(
             document.schema_version,
         ));
+    }
+    if document.history.len() > MAX_HISTORY_ENTRIES {
+        return Err(PersistenceError::InvalidData(
+            "session history exceeds the 100-entry limit".to_owned(),
+        ));
+    }
+    for (index, entry) in document.history.iter().enumerate() {
+        if entry.profile_id.trim().is_empty()
+            || entry.profile_id.len() > 256
+            || entry.profile_name.trim().is_empty()
+            || entry.profile_name.len() > 256
+            || entry.launched_at.parse::<u64>().is_err()
+        {
+            return Err(PersistenceError::InvalidData(format!(
+                "session history entry at index {index} is invalid"
+            )));
+        }
     }
     let mut ids = HashSet::with_capacity(document.sessions.len());
     for (index, session) in document.sessions.iter().enumerate() {
@@ -438,7 +455,7 @@ mod tests {
             AppSettings::default(),
         )
         .unwrap();
-        store.record_session_launch("prod", "2026-12-14T20:00:00Z").unwrap();
+        store.record_session_launch("prod", "1797206400").unwrap();
         assert_eq!(
             store.document().sessions[0].last_launched_at.as_deref(),
             Some("2026-12-14T20:00:00Z")
@@ -477,12 +494,12 @@ mod tests {
         .unwrap();
         for index in 0..105 {
             store
-                .record_session_launch("prod", &format!("launch-{index}"))
+                .record_session_launch("prod", &format!("{}", 1_700_000_000 + index))
                 .unwrap();
         }
         assert_eq!(store.document().history.len(), 100);
-        assert_eq!(store.document().history[0].launched_at, "launch-5");
-        assert_eq!(store.document().history[99].launched_at, "launch-104");
+        assert_eq!(store.document().history[0].launched_at, "1700000005");
+        assert_eq!(store.document().history[99].launched_at, "1700000104");
         let _ = fs::remove_dir_all(directory);
     }
 

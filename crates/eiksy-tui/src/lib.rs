@@ -351,10 +351,12 @@ fn unique_profile_id(name: &str, existing: &[SessionProfile]) -> Result<String, 
         .map(|character| if character.is_ascii_alphanumeric() { character } else { '-' })
         .collect();
     let base = slug.trim_matches('-');
-    if base.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "profile name must contain ASCII letters or digits to generate an ID").into());
-    }
-    let mut candidate = base.to_owned();
+    let base = if base.is_empty() {
+        "ssh-profile".to_owned()
+    } else {
+        base.to_owned()
+    };
+    let mut candidate = base.clone();
     let mut suffix = 2usize;
     while existing.iter().any(|profile| profile.id == candidate) {
         candidate = format!("{base}-{suffix}");
@@ -508,6 +510,7 @@ mod tests {
         }];
         assert_eq!(unique_profile_id("Production", &existing).unwrap(), "production-2");
         assert_eq!(unique_profile_id("Staging EU", &existing).unwrap(), "staging-eu");
+        assert_eq!(unique_profile_id("Рабочий сервер", &existing).unwrap(), "ssh-profile");
     }
 
     #[test]

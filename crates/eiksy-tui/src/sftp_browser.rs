@@ -1,8 +1,7 @@
 //! Interactive SFTP browser. All network and local file I/O runs on a worker
 //! thread; the Ratatui event loop remains responsive.
 use std::{
-    fs,
-    io,
+    fs, io,
     path::{Path, PathBuf},
     sync::mpsc,
     thread,
@@ -79,10 +78,8 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
                             });
                         match result {
                             Ok(()) => {
-                                let _ = event_tx.send(WorkerEvent::Finished(format!(
-                                    "Downloaded {}",
-                                    remote
-                                )));
+                                let _ = event_tx
+                                    .send(WorkerEvent::Finished(format!("Downloaded {}", remote)));
                             }
                             Err(error) => {
                                 let _ = event_tx.send(WorkerEvent::Failed(error));
@@ -105,10 +102,8 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
                             });
                         match result {
                             Ok(()) => {
-                                let _ = event_tx.send(WorkerEvent::Finished(format!(
-                                    "Uploaded {}",
-                                    remote
-                                )));
+                                let _ = event_tx
+                                    .send(WorkerEvent::Finished(format!("Uploaded {}", remote)));
                                 send_directory(&client, &event_tx, &current_path);
                             }
                             Err(error) => {
@@ -133,7 +128,10 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
     loop {
         while let Ok(message) = event_rx.try_recv() {
             match message {
-                WorkerEvent::Directory { path, entries: found } => {
+                WorkerEvent::Directory {
+                    path,
+                    entries: found,
+                } => {
                     current_path = path;
                     entries = found;
                     entries.sort_by(|left, right| {
@@ -239,7 +237,8 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
                         }
                         InputMode::Upload => {
                             let local = PathBuf::from(value);
-                            let Some(name) = local.file_name().and_then(|name| name.to_str()) else {
+                            let Some(name) = local.file_name().and_then(|name| name.to_str())
+                            else {
                                 status = "Local path must include a valid file name".to_owned();
                                 continue;
                             };
@@ -289,7 +288,10 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
                 status = "Refreshing…".to_owned();
             }
             KeyCode::Char('d') => {
-                if entries.get(selected).is_some_and(|entry| !entry.is_directory) {
+                if entries
+                    .get(selected)
+                    .is_some_and(|entry| !entry.is_directory)
+                {
                     input_mode = Some(InputMode::Download);
                     input = format!("./{}", entries[selected].name);
                     status = "Choose a new local destination path".to_owned();
@@ -309,11 +311,7 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
     Ok(())
 }
 
-fn send_directory(
-    client: &SftpClient,
-    sender: &mpsc::Sender<WorkerEvent>,
-    path: &str,
-) {
+fn send_directory(client: &SftpClient, sender: &mpsc::Sender<WorkerEvent>, path: &str) {
     match client.list_directory_entries(path) {
         Ok(entries) => {
             let _ = sender.send(WorkerEvent::Directory {

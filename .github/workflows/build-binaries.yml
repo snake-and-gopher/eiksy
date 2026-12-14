@@ -58,7 +58,7 @@ jobs:
         run: npm ci
 
       - name: Install Linux build dependencies
-        timeout-minutes: 10
+        timeout-minutes: 20
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |

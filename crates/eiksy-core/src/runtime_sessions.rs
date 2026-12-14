@@ -117,7 +117,10 @@ impl RuntimeSessionManager {
         connected_at: u64,
     ) -> Result<(), RuntimeSessionError> {
         validate_timestamp(connected_at)?;
-        let session = self.sessions.get_mut(id).ok_or(RuntimeSessionError::NotFound)?;
+        let session = self
+            .sessions
+            .get_mut(id)
+            .ok_or(RuntimeSessionError::NotFound)?;
         if session.state != RuntimeSessionState::Connecting {
             return Err(RuntimeSessionError::InvalidTransition);
         }
@@ -133,7 +136,10 @@ impl RuntimeSessionManager {
         disconnected_at: u64,
     ) -> Result<(), RuntimeSessionError> {
         validate_timestamp(disconnected_at)?;
-        let session = self.sessions.get_mut(id).ok_or(RuntimeSessionError::NotFound)?;
+        let session = self
+            .sessions
+            .get_mut(id)
+            .ok_or(RuntimeSessionError::NotFound)?;
         if session.state != RuntimeSessionState::Connected {
             return Err(RuntimeSessionError::InvalidTransition);
         }
@@ -149,7 +155,10 @@ impl RuntimeSessionManager {
         failed_at: u64,
     ) -> Result<(), RuntimeSessionError> {
         validate_timestamp(failed_at)?;
-        let session = self.sessions.get_mut(id).ok_or(RuntimeSessionError::NotFound)?;
+        let session = self
+            .sessions
+            .get_mut(id)
+            .ok_or(RuntimeSessionError::NotFound)?;
         if session.state != RuntimeSessionState::Connecting {
             return Err(RuntimeSessionError::InvalidTransition);
         }
@@ -160,7 +169,10 @@ impl RuntimeSessionManager {
 
     /// Start a new connection attempt for an existing disconnected session.
     pub fn begin_reconnect(&mut self, id: &str) -> Result<(), RuntimeSessionError> {
-        let session = self.sessions.get_mut(id).ok_or(RuntimeSessionError::NotFound)?;
+        let session = self
+            .sessions
+            .get_mut(id)
+            .ok_or(RuntimeSessionError::NotFound)?;
         if session.state != RuntimeSessionState::Disconnected {
             return Err(RuntimeSessionError::InvalidTransition);
         }
@@ -171,7 +183,9 @@ impl RuntimeSessionManager {
 
     /// Close and forget a runtime session. This does not delete its profile.
     pub fn close(&mut self, id: &str) -> Result<RuntimeSessionInfo, RuntimeSessionError> {
-        self.sessions.remove(id).ok_or(RuntimeSessionError::NotFound)
+        self.sessions
+            .remove(id)
+            .ok_or(RuntimeSessionError::NotFound)
     }
 
     pub fn get(&self, id: &str) -> Option<&RuntimeSessionInfo> {

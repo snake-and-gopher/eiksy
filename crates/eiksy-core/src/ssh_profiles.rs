@@ -1,0 +1,237 @@
+//! Convert imported OpenSSH entries into native profiles and resolve jump routes.
+//!
+//! Imported credentials are never copied. Authentication remains agent-backed
+//! until the user explicitly stores a credential in Eiksy secure storage.
+use crate::{
+    sessions::{SessionProfile, SshAuthenticationMethod},
+    ssh_config::{parse_openssh_config, SshConfigEntry},
+};
+use std::collections::{HashMap, HashSet};
+
+const PROXY_JUMP_OPTION: &str = "ssh.proxy_jump";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SshRouteError {
+    MissingProfile(String),
+    InvalidJumpSpecification,
+    MultipleJumpHostsUnsupported,
+    Cycle(String),
+}
+
+impl std::fmt::Display for SshRouteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingProfile(alias) => {
+                write!(
+                    f,
+                    "ProxyJump refers to an unknown imported profile: {alias}"
+                )
+            }
+            Self::InvalidJumpSpecification => {
+                write!(f, "ProxyJump must reference one imported host alias")
+            }
+            Self::MultipleJumpHostsUnsupported => {
+                write!(f, "comma-separated ProxyJump chains are not supported yet")
+            }
+            Self::Cycle(alias) => write!(f, "ProxyJump cycle detected at profile: {alias}"),
+        }
+    }
+}
+
+impl std::error::Error for SshRouteError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SshRoutePlan {
+    /// Connection order, including the destination as the final profile.
+    pub profile_ids: Vec<String>,
+}
+
+/// Map concrete OpenSSH Host aliases to native profiles. IdentityFile paths
+/// and ProxyJump are retained as metadata; private-key bytes are never read.
+pub fn import_openssh_profiles(input: &str) -> Vec<SessionProfile> {
+    parse_openssh_config(input)
+        .into_iter()
+        .map(profile_from_entry)
+        .collect()
+}
+
+fn profile_from_entry(entry: SshConfigEntry) -> SessionProfile {
+    let alias = entry.alias;
+    let host = entry.hostname.unwrap_or_else(|| alias.clone());
+    let mut options = std::collections::BTreeMap::new();
+
+    if let Some(proxy_jump) = entry.proxy_jump {
+        options.insert(PROXY_JUMP_OPTION.to_owned(), proxy_jump);
+    }
+    if let Some(enabled) = entry.gssapi_authentication {
+        options.insert("ssh.gssapi_authentication".to_owned(), enabled.to_string());
+    }
+    for (index, path) in entry.identity_files.into_iter().enumerate() {
+        options.insert(
+            format!("ssh.identity_file.{index}"),
+            path.to_string_lossy().into_owned(),
+        );
+    }
+
+    SessionProfile {
+        id: alias.clone(),
+        name: alias,
+        protocol_id: "ssh".to_owned(),
+        host,
+        port: entry.port.unwrap_or(22),
+        username: entry.username.unwrap_or_default(),
+        authentication_method: SshAuthenticationMethod::Agent,
+        options,
+        ..SessionProfile::default()
+    }
+}
+
+/// Resolve ProxyJump aliases in connection order and reject missing aliases or cycles.
+/// This is a route plan only; it does not itself establish forwarding tunnels.
+pub fn resolve_ssh_route(
+    destination: &SessionProfile,
+    profiles: &[SessionProfile],
+) -> Result<SshRoutePlan, SshRouteError> {
+    let by_id: HashMap<&str, &SessionProfile> = profiles
+        .iter()
+        .map(|profile| (profile.id.as_str(), profile))
+        .collect();
+    let mut visiting = HashSet::new();
+    let mut route = Vec::new();
+    append_route(destination, &by_id, &mut visiting, &mut route)?;
+    Ok(SshRoutePlan { profile_ids: route })
+}
+
+fn append_route(
+    profile: &SessionProfile,
+    by_id: &HashMap<&str, &SessionProfile>,
+    visiting: &mut HashSet<String>,
+    route: &mut Vec<String>,
+) -> Result<(), SshRouteError> {
+    if !visiting.insert(profile.id.clone()) {
+        return Err(SshRouteError::Cycle(profile.id.clone()));
+    }
+
+    if let Some(raw_jump) = profile.options.get(PROXY_JUMP_OPTION) {
+        let jump = raw_jump.trim();
+        if !jump.is_empty() && !jump.eq_ignore_ascii_case("none") {
+            if jump.contains(',') {
+                return Err(SshRouteError::MultipleJumpHostsUnsupported);
+            }
+            if jump.contains('@') || jump.contains(':') || jump.chars().any(char::is_whitespace) {
+                return Err(SshRouteError::InvalidJumpSpecification);
+            }
+            let jump_profile = by_id
+                .get(jump)
+                .copied()
+                .ok_or_else(|| SshRouteError::MissingProfile(jump.to_owned()))?;
+            append_route(jump_profile, by_id, visiting, route)?;
+        }
+    }
+
+    visiting.remove(&profile.id);
+    if !route.iter().any(|id| id == &profile.id) {
+        route.push(profile.id.clone());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(id: &str, jump: Option<&str>) -> SessionProfile {
+        let mut profile = SessionProfile {
+            id: id.to_owned(),
+            protocol_id: "ssh".to_owned(),
+            host: format!("{id}.example.net"),
+            port: 22,
+            username: "operator".to_owned(),
+            ..SessionProfile::default()
+        };
+        if let Some(jump) = jump {
+            profile
+                .options
+                .insert(PROXY_JUMP_OPTION.to_owned(), jump.to_owned());
+        }
+        profile
+    }
+
+    #[test]
+    fn imports_aliases_without_copying_identity_material() {
+        let profiles = import_openssh_profiles(
+            "Host prod\n HostName prod.example.net\n User deploy\n Port 2222\n IdentityFile ~/.ssh/prod_key\n ProxyJump bastion\n",
+        );
+        assert_eq!(profiles.len(), 1);
+        let imported = &profiles[0];
+        assert_eq!(imported.id, "prod");
+        assert_eq!(imported.host, "prod.example.net");
+        assert_eq!(imported.username, "deploy");
+        assert_eq!(imported.port, 2222);
+        assert_eq!(
+            imported.authentication_method,
+            SshAuthenticationMethod::Agent
+        );
+        assert_eq!(
+            imported.options.get(PROXY_JUMP_OPTION).map(String::as_str),
+            Some("bastion")
+        );
+        assert_eq!(
+            imported
+                .options
+                .get("ssh.identity_file.0")
+                .map(String::as_str),
+            Some("~/.ssh/prod_key")
+        );
+        assert!(imported.secret_ref.is_none());
+    }
+
+    #[test]
+    fn resolves_jump_chain_in_connection_order() {
+        let bastion = profile("bastion", None);
+        let inner = profile("inner", Some("bastion"));
+        let target = profile("target", Some("inner"));
+        let route = resolve_ssh_route(&target, &[bastion, inner, target.clone()]).unwrap();
+        assert_eq!(
+            route.profile_ids,
+            vec![
+                "bastion".to_owned(),
+                "inner".to_owned(),
+                "target".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_missing_jump_profile() {
+        let target = profile("target", Some("missing"));
+        assert_eq!(
+            resolve_ssh_route(&target, std::slice::from_ref(&target)),
+            Err(SshRouteError::MissingProfile("missing".to_owned()))
+        );
+    }
+
+    #[test]
+    fn rejects_proxy_jump_cycles() {
+        let first = profile("first", Some("second"));
+        let second = profile("second", Some("first"));
+        assert!(matches!(
+            resolve_ssh_route(&first, &[first.clone(), second]),
+            Err(SshRouteError::Cycle(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_unsupported_jump_syntax() {
+        let target = profile("target", Some("user@bastion:2222"));
+        assert_eq!(
+            resolve_ssh_route(&target, std::slice::from_ref(&target)),
+            Err(SshRouteError::InvalidJumpSpecification)
+        );
+        let target = profile("target", Some("first,second"));
+        assert_eq!(
+            resolve_ssh_route(&target, std::slice::from_ref(&target)),
+            Err(SshRouteError::MultipleJumpHostsUnsupported)
+        );
+    }
+}

@@ -6,10 +6,10 @@
 use crate::{
     sessions::{SessionProfile, SshAuthenticationMethod},
     ssh_auth::{validate_ssh_profile, ResolvedSshAuthentication, SshAuthenticationError},
+    ssh_tunnel::ProxyJumpTunnel,
 };
 use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine as _};
 use ssh2::{CheckResult, HashType, HostKeyType, KnownHostFileKind, Session};
-use crate::ssh_tunnel::ProxyJumpTunnel;
 use std::{
     fmt, fs,
     net::{TcpStream, ToSocketAddrs},
@@ -254,7 +254,8 @@ pub struct AuthenticatedSshSession {
     session: Session,
     host: String,
     port: u16,
-    // Keeping jump guards here keeps every upstream session alive for the final connection.\n    tunnels: Vec<ProxyJumpTunnel>,
+    // Keeping jump guards here keeps every upstream session alive for the final connection.
+    tunnels: Vec<ProxyJumpTunnel>,
 }
 
 impl AuthenticatedSshSession {

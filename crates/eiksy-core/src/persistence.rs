@@ -131,8 +131,7 @@ impl WorkspaceStore {
         fs::create_dir_all(&directory)
             .map_err(|e| PersistenceError::Io(format!("{}: {e}", directory.display())))?;
         secure_directory_permissions(&directory)?;
-        let mut document = WorkspaceDocument::new(sessions, settings);
-        document.history = self.document.history.clone();
+        let document = WorkspaceDocument::new(sessions, settings);
         validate_document(&document)?;
         write_document(&directory, &document, true)?;
         Ok(Self {
@@ -151,7 +150,8 @@ impl WorkspaceStore {
         sessions: Vec<SessionProfile>,
         settings: AppSettings,
     ) -> Result<(), PersistenceError> {
-        let document = WorkspaceDocument::new(sessions, settings);
+        let mut document = WorkspaceDocument::new(sessions, settings);
+        document.history = self.document.history.clone();
         validate_document(&document)?;
         fs::create_dir_all(&self.directory).map_err(|e| PersistenceError::Io(e.to_string()))?;
         secure_directory_permissions(&self.directory)?;

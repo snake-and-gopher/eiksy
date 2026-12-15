@@ -308,6 +308,31 @@ mod tests {
     }
 
     #[test]
+    fn tracks_sftp_sessions_and_preserves_protocol_on_reconnect() {
+        let mut manager = RuntimeSessionManager::new();
+        manager
+            .begin_with_protocol(
+                "sftp-1",
+                "prod",
+                "Production",
+                RuntimeSessionProtocol::Sftp,
+            )
+            .unwrap();
+        assert_eq!(
+            manager.get("sftp-1").unwrap().protocol,
+            RuntimeSessionProtocol::Sftp
+        );
+        manager.mark_connected("sftp-1", 100).unwrap();
+        manager.mark_disconnected("sftp-1", 200).unwrap();
+        manager.begin_reconnect("sftp-1").unwrap();
+        manager.mark_connected("sftp-1", 300).unwrap();
+        assert_eq!(
+            manager.get("sftp-1").unwrap().protocol,
+            RuntimeSessionProtocol::Sftp
+        );
+    }
+
+    #[test]
     fn close_does_not_delete_or_mutate_profile_metadata() {
         let mut manager = manager_with_connected_session();
         let closed = manager.close("session-1").unwrap();

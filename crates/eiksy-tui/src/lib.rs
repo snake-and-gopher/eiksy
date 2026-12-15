@@ -434,7 +434,7 @@ fn run_runtime_sessions(
                 (
                     session.id.clone(),
                     format!(
-                        "{}  ·  {}  ·  {:?} · {:?}",
+                        "{}  ·  {}  ·  {:?} · {:?}{}",
                         session.profile_name,
                         session.profile_id,
                         session.protocol,

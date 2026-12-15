@@ -108,7 +108,9 @@ pub fn run_ssh_terminal(shell: SshShellHandle) -> io::Result<SshTerminalExit> {
 
 fn is_disconnect_key(key: KeyEvent) -> bool {
     matches!(key.code, KeyCode::Char('q' | 'Q'))
-        && key.modifiers.contains(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
+        && key
+            .modifiers
+            .contains(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
 }
 
 fn map_shell_error(error: SshShellError) -> io::Error {
@@ -196,8 +198,14 @@ mod tests {
             KeyCode::Char('Q'),
             KeyModifiers::CONTROL | KeyModifiers::SHIFT
         )));
-        assert!(!is_disconnect_key(key(KeyCode::Char('q'), KeyModifiers::CONTROL)));
-        assert!(!is_disconnect_key(key(KeyCode::Char('q'), KeyModifiers::NONE)));
+        assert!(!is_disconnect_key(key(
+            KeyCode::Char('q'),
+            KeyModifiers::CONTROL
+        )));
+        assert!(!is_disconnect_key(key(
+            KeyCode::Char('q'),
+            KeyModifiers::NONE
+        )));
     }
 
     #[test]

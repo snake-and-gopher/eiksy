@@ -1,4 +1,4 @@
-//! In-memory lifecycle registry for live SSH runtime sessions.
+//! In-memory lifecycle registry for live SSH and SFTP runtime sessions.
 //!
 //! This registry is deliberately separate from persisted profile/history data.
 //! It stores no credentials, sockets, SSH handles, or terminal bytes. Transport

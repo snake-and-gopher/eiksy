@@ -83,7 +83,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut runtime_sessions = RuntimeSessionManager::new();
 
     loop {
-        match run_menu(&profiles, &workspace.document().history, runtime_sessions.len())? {
+        match run_menu(
+            &profiles,
+            &workspace.document().history,
+            runtime_sessions.len(),
+        )? {
             MenuAction::Quit => return Ok(()),
             MenuAction::ShowHistory => run_history(&workspace.document().history)?,
             MenuAction::ShowRuntimeSessions => {
@@ -227,7 +231,11 @@ impl AppPaths {
     }
 }
 
-fn run_menu(profiles: &[SessionProfile], history: &[HistoryEntry], runtime_count: usize) -> io::Result<MenuAction> {
+fn run_menu(
+    profiles: &[SessionProfile],
+    history: &[HistoryEntry],
+    runtime_count: usize,
+) -> io::Result<MenuAction> {
     let _session = TerminalSession::enter()?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
@@ -388,7 +396,6 @@ fn run_history(history: &[HistoryEntry]) -> io::Result<()> {
     }
 }
 
-
 fn run_runtime_sessions(
     manager: &mut RuntimeSessionManager,
     profiles: &[SessionProfile],
@@ -403,7 +410,9 @@ fn run_runtime_sessions(
             .list()
             .into_iter()
             .map(|session| {
-                let profile_exists = profiles.iter().any(|profile| profile.id == session.profile_id);
+                let profile_exists = profiles
+                    .iter()
+                    .any(|profile| profile.id == session.profile_id);
                 (
                     session.id.clone(),
                     format!(
@@ -411,7 +420,11 @@ fn run_runtime_sessions(
                         session.profile_name,
                         session.profile_id,
                         session.state,
-                        if profile_exists { "" } else { "  [profile missing]" }
+                        if profile_exists {
+                            ""
+                        } else {
+                            "  [profile missing]"
+                        }
                     ),
                     profile_exists && session.state == RuntimeSessionState::Disconnected,
                 )
@@ -695,7 +708,8 @@ fn connect_and_open_shell(
         runtime_sessions.begin(id.clone(), profile.id.clone(), profile.name.clone())?;
         id
     };
-    let connection = match connect_with_host_key_approval(profile, profiles, &storage, known_hosts) {
+    let connection = match connect_with_host_key_approval(profile, profiles, &storage, known_hosts)
+    {
         Ok(connection) => connection,
         Err(error) => {
             runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;

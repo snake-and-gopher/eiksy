@@ -19,9 +19,7 @@ use crossterm::{
 };
 use eiksy_core::{
     persistence::WorkspaceStore,
-    runtime_sessions::{
-        RuntimeSessionManager, RuntimeSessionProtocol, RuntimeSessionState,
-    },
+    runtime_sessions::{RuntimeSessionManager, RuntimeSessionProtocol, RuntimeSessionState},
     secure_storage::OsKeyring,
     sessions::{HistoryEntry, SessionProfile},
     ssh_connection::{connect_ssh_profile, SshConnectionError},
@@ -474,8 +472,10 @@ fn run_runtime_sessions(
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
             frame.render_widget(
-                Paragraph::new("↑/↓ select  Enter reconnect (SSH/SFTP)  d close record  Esc/q back")
-                    .block(Block::default().borders(Borders::ALL)),
+                Paragraph::new(
+                    "↑/↓ select  Enter reconnect (SSH/SFTP)  d close record  Esc/q back",
+                )
+                .block(Block::default().borders(Borders::ALL)),
                 areas[1],
             );
         })?;
@@ -491,9 +491,7 @@ fn run_runtime_sessions(
                     selected = (selected + 1).min(items.len() - 1);
                 }
                 KeyCode::Enter if sessions.get(selected).is_some_and(|item| item.3) => {
-                    return Ok(sessions
-                        .get(selected)
-                        .map(|item| (item.0.clone(), item.2)));
+                    return Ok(sessions.get(selected).map(|item| (item.0.clone(), item.2)));
                 }
                 KeyCode::Char('d') | KeyCode::Char('D') => {
                     if let Some((id, _, _, _)) = sessions.get(selected) {
@@ -803,12 +801,8 @@ fn connect_and_open_sftp(
         )?;
         id
     };
-    let connection = match connect_with_host_key_approval(
-        profile,
-        profiles,
-        &storage,
-        known_hosts,
-    ) {
+    let connection = match connect_with_host_key_approval(profile, profiles, &storage, known_hosts)
+    {
         Ok(connection) => connection,
         Err(error) => {
             runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;

@@ -19,7 +19,9 @@ use crossterm::{
 };
 use eiksy_core::{
     persistence::WorkspaceStore,
-    runtime_sessions::{RuntimeSessionManager, RuntimeSessionState},
+    runtime_sessions::{
+        RuntimeSessionManager, RuntimeSessionProtocol, RuntimeSessionState,
+    },
     secure_storage::OsKeyring,
     sessions::{HistoryEntry, SessionProfile},
     ssh_connection::{connect_ssh_profile, SshConnectionError},
@@ -91,22 +93,36 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             MenuAction::Quit => return Ok(()),
             MenuAction::ShowHistory => run_history(&workspace.document().history)?,
             MenuAction::ShowRuntimeSessions => {
-                if let Some(session_id) = run_runtime_sessions(&mut runtime_sessions, &profiles)? {
+                if let Some((session_id, protocol)) =
+                    run_runtime_sessions(&mut runtime_sessions, &profiles)?
+                {
                     let profile_id = runtime_sessions
                         .get(&session_id)
                         .map(|session| session.profile_id.clone());
                     if let Some(profile) = profile_id
                         .and_then(|id| profiles.iter().find(|profile| profile.id == id).cloned())
                     {
-                        if let Err(error) = connect_and_open_shell(
-                            &profile,
-                            &mut profiles,
-                            &mut workspace,
-                            &paths.data_dir,
-                            &known_hosts,
-                            &mut runtime_sessions,
-                            Some(session_id),
-                        ) {
+                        let result = match protocol {
+                            RuntimeSessionProtocol::SshShell => connect_and_open_shell(
+                                &profile,
+                                &mut profiles,
+                                &mut workspace,
+                                &paths.data_dir,
+                                &known_hosts,
+                                &mut runtime_sessions,
+                                Some(session_id),
+                            ),
+                            RuntimeSessionProtocol::Sftp => connect_and_open_sftp(
+                                &profile,
+                                &mut profiles,
+                                &mut workspace,
+                                &paths.data_dir,
+                                &known_hosts,
+                                &mut runtime_sessions,
+                                Some(session_id),
+                            ),
+                        };
+                        if let Err(error) = result {
                             eprintln!("\nReconnect failed: {error}");
                             wait_for_enter()?;
                         }
@@ -185,6 +201,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &mut workspace,
                     &paths.data_dir,
                     &known_hosts,
+                    &mut runtime_sessions,
+                    None,
                 ) {
                     eprintln!("\nSFTP failed: {error}");
                     wait_for_enter()?;
@@ -399,14 +417,14 @@ fn run_history(history: &[HistoryEntry]) -> io::Result<()> {
 fn run_runtime_sessions(
     manager: &mut RuntimeSessionManager,
     profiles: &[SessionProfile],
-) -> io::Result<Option<String>> {
+) -> io::Result<Option<(String, RuntimeSessionProtocol)>> {
     let _session = TerminalSession::enter()?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
     let mut selected = 0usize;
 
     loop {
-        let sessions: Vec<(String, String, bool)> = manager
+        let sessions: Vec<(String, String, RuntimeSessionProtocol, bool)> = manager
             .list()
             .into_iter()
             .map(|session| {
@@ -419,6 +437,7 @@ fn run_runtime_sessions(
                         "{}  ·  {}  ·  {:?}{}",
                         session.profile_name,
                         session.profile_id,
+                        session.protocol,
                         session.state,
                         if profile_exists {
                             ""
@@ -426,13 +445,14 @@ fn run_runtime_sessions(
                             "  [profile missing]"
                         }
                     ),
+                    session.protocol,
                     profile_exists && session.state == RuntimeSessionState::Disconnected,
                 )
             })
             .collect();
         let items: Vec<ListItem> = sessions
             .iter()
-            .map(|(_, label, _)| ListItem::new(label.clone()))
+            .map(|(_, label, _, _)| ListItem::new(label.clone()))
             .collect();
         let mut state = ListState::default();
         if !items.is_empty() {
@@ -448,13 +468,13 @@ fn run_runtime_sessions(
             let list = List::new(items.clone())
                 .block(
                     Block::default()
-                        .title(format!(" Runtime SSH sessions · {} ", items.len()))
+                        .title(format!(" Runtime sessions · {} ", items.len()))
                         .borders(Borders::ALL),
                 )
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
             frame.render_widget(
-                Paragraph::new("↑/↓ select  Enter reconnect  d close record  Esc/q back")
+                Paragraph::new("↑/↓ select  Enter reconnect (SSH/SFTP)  d close record  Esc/q back")
                     .block(Block::default().borders(Borders::ALL)),
                 areas[1],
             );
@@ -470,11 +490,13 @@ fn run_runtime_sessions(
                 KeyCode::Down if !items.is_empty() => {
                     selected = (selected + 1).min(items.len() - 1);
                 }
-                KeyCode::Enter if sessions.get(selected).is_some_and(|item| item.2) => {
-                    return Ok(sessions.get(selected).map(|item| item.0.clone()));
+                KeyCode::Enter if sessions.get(selected).is_some_and(|item| item.3) => {
+                    return Ok(sessions
+                        .get(selected)
+                        .map(|item| (item.0.clone(), item.2)));
                 }
                 KeyCode::Char('d') | KeyCode::Char('D') => {
-                    if let Some((id, _, _)) = sessions.get(selected) {
+                    if let Some((id, _, _, _)) = sessions.get(selected) {
                         manager.close(id).map_err(|error| {
                             io::Error::other(format!("cannot close runtime session: {error}"))
                         })?;
@@ -758,6 +780,8 @@ fn connect_and_open_sftp(
     workspace: &mut WorkspaceStore,
     data_dir: &Path,
     known_hosts: &KnownHostsStore,
+    runtime_sessions: &mut RuntimeSessionManager,
+    reconnect_id: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
     let mut storage = SecureStorageManager::new(data_dir, OsKeyring);
     match storage.state() {
@@ -766,10 +790,36 @@ fn connect_and_open_sftp(
         SecureStorageState::Unlocked => {}
     }
 
-    let connection = connect_with_host_key_approval(profile, profiles, &storage, known_hosts)?;
-    record_profile_launch(profile, profiles, workspace)?;
+    let runtime_id = if let Some(id) = reconnect_id {
+        runtime_sessions.begin_reconnect(&id)?;
+        id
+    } else {
+        let id = new_runtime_session_id(&profile.id)?;
+        runtime_sessions.begin_with_protocol(
+            id.clone(),
+            profile.id.clone(),
+            profile.name.clone(),
+            RuntimeSessionProtocol::Sftp,
+        )?;
+        id
+    };
+    let connection = match connect_with_host_key_approval(profile, profiles, &storage, known_hosts) {
+        Ok(connection) => connection,
+        Err(error) => {
+            runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
+            return Err(error);
+        }
+    };
+    if let Err(error) = record_profile_launch(profile, profiles, workspace) {
+        runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
+        return Err(error);
+    }
+    runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
     println!("Connected to {}. Starting SFTP browser.", profile.name);
-    sftp_browser::run(connection)?;
+    let browser_result = sftp_browser::run(connection);
+    runtime_sessions.mark_disconnected(&runtime_id, current_unix_timestamp()?)?;
+    browser_result?;
+    println!("SFTP session disconnected. Use 'r' to reconnect or close its runtime record.");
     Ok(())
 }
 

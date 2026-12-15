@@ -803,7 +803,12 @@ fn connect_and_open_sftp(
         )?;
         id
     };
-    let connection = match connect_with_host_key_approval(profile, profiles, &storage, known_hosts) {
+    let connection = match connect_with_host_key_approval(
+        profile,
+        profiles,
+        &storage,
+        known_hosts,
+    ) {
         Ok(connection) => connection,
         Err(error) => {
             runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;

@@ -89,7 +89,12 @@ impl RuntimeSessionManager {
         profile_id: impl Into<String>,
         profile_name: impl Into<String>,
     ) -> Result<RuntimeSessionId, RuntimeSessionError> {
-        self.begin_with_protocol(id, profile_id, profile_name, RuntimeSessionProtocol::SshShell)
+        self.begin_with_protocol(
+            id,
+            profile_id,
+            profile_name,
+            RuntimeSessionProtocol::SshShell,
+        )
     }
 
     pub fn begin_with_protocol(
@@ -311,12 +316,7 @@ mod tests {
     fn tracks_sftp_sessions_and_preserves_protocol_on_reconnect() {
         let mut manager = RuntimeSessionManager::new();
         manager
-            .begin_with_protocol(
-                "sftp-1",
-                "prod",
-                "Production",
-                RuntimeSessionProtocol::Sftp,
-            )
+            .begin_with_protocol("sftp-1", "prod", "Production", RuntimeSessionProtocol::Sftp)
             .unwrap();
         assert_eq!(
             manager.get("sftp-1").unwrap().protocol,

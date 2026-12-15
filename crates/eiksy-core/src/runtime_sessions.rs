@@ -1,4 +1,4 @@
-//! In-memory lifecycle registry for live SSH runtime sessions.
+//! In-memory lifecycle registry for live SSH and SFTP runtime sessions.
 //!
 //! This registry is deliberately separate from persisted profile/history data.
 //! It stores no credentials, sockets, SSH handles, or terminal bytes. Transport
@@ -22,12 +22,20 @@ pub enum RuntimeSessionState {
     Disconnected,
 }
 
+/// Type of interactive runtime session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeSessionProtocol {
+    SshShell,
+    Sftp,
+}
+
 /// Non-secret runtime-session metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeSessionInfo {
     pub id: RuntimeSessionId,
     pub profile_id: String,
     pub profile_name: String,
+    pub protocol: RuntimeSessionProtocol,
     pub state: RuntimeSessionState,
     pub connected_at: Option<u64>,
     pub disconnected_at: Option<u64>,
@@ -81,6 +89,21 @@ impl RuntimeSessionManager {
         profile_id: impl Into<String>,
         profile_name: impl Into<String>,
     ) -> Result<RuntimeSessionId, RuntimeSessionError> {
+        self.begin_with_protocol(
+            id,
+            profile_id,
+            profile_name,
+            RuntimeSessionProtocol::SshShell,
+        )
+    }
+
+    pub fn begin_with_protocol(
+        &mut self,
+        id: impl Into<String>,
+        profile_id: impl Into<String>,
+        profile_name: impl Into<String>,
+        protocol: RuntimeSessionProtocol,
+    ) -> Result<RuntimeSessionId, RuntimeSessionError> {
         let id = id.into();
         let profile_id = profile_id.into();
         let profile_name = profile_name.into();
@@ -103,6 +126,7 @@ impl RuntimeSessionManager {
                 id: id.clone(),
                 profile_id,
                 profile_name,
+                protocol,
                 state: RuntimeSessionState::Connecting,
                 connected_at: None,
                 disconnected_at: None,
@@ -285,6 +309,26 @@ mod tests {
         assert_eq!(
             manager.mark_connected("session-1", u64::MAX),
             Err(RuntimeSessionError::InvalidTimestamp)
+        );
+    }
+
+    #[test]
+    fn tracks_sftp_sessions_and_preserves_protocol_on_reconnect() {
+        let mut manager = RuntimeSessionManager::new();
+        manager
+            .begin_with_protocol("sftp-1", "prod", "Production", RuntimeSessionProtocol::Sftp)
+            .unwrap();
+        assert_eq!(
+            manager.get("sftp-1").unwrap().protocol,
+            RuntimeSessionProtocol::Sftp
+        );
+        manager.mark_connected("sftp-1", 100).unwrap();
+        manager.mark_disconnected("sftp-1", 200).unwrap();
+        manager.begin_reconnect("sftp-1").unwrap();
+        manager.mark_connected("sftp-1", 300).unwrap();
+        assert_eq!(
+            manager.get("sftp-1").unwrap().protocol,
+            RuntimeSessionProtocol::Sftp
         );
     }
 

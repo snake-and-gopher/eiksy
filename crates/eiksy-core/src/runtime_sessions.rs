@@ -22,12 +22,20 @@ pub enum RuntimeSessionState {
     Disconnected,
 }
 
+/// Type of interactive runtime session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeSessionProtocol {
+    SshShell,
+    Sftp,
+}
+
 /// Non-secret runtime-session metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeSessionInfo {
     pub id: RuntimeSessionId,
     pub profile_id: String,
     pub profile_name: String,
+    pub protocol: RuntimeSessionProtocol,
     pub state: RuntimeSessionState,
     pub connected_at: Option<u64>,
     pub disconnected_at: Option<u64>,
@@ -81,6 +89,16 @@ impl RuntimeSessionManager {
         profile_id: impl Into<String>,
         profile_name: impl Into<String>,
     ) -> Result<RuntimeSessionId, RuntimeSessionError> {
+        self.begin_with_protocol(id, profile_id, profile_name, RuntimeSessionProtocol::SshShell)
+    }
+
+    pub fn begin_with_protocol(
+        &mut self,
+        id: impl Into<String>,
+        profile_id: impl Into<String>,
+        profile_name: impl Into<String>,
+        protocol: RuntimeSessionProtocol,
+    ) -> Result<RuntimeSessionId, RuntimeSessionError> {
         let id = id.into();
         let profile_id = profile_id.into();
         let profile_name = profile_name.into();
@@ -103,6 +121,7 @@ impl RuntimeSessionManager {
                 id: id.clone(),
                 profile_id,
                 profile_name,
+                protocol,
                 state: RuntimeSessionState::Connecting,
                 connected_at: None,
                 disconnected_at: None,

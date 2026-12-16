@@ -1,7 +1,6 @@
 //! Core-owned live SSH shell and SFTP runtimes with exclusive view attachment.
 use crate::{
     runtime_sftp::{RuntimeSftpError, RuntimeSftpEvent, RuntimeSftpWorker},
-    sftp::SftpDirectoryEntry,
     ssh_shell::{SshShellError, SshShellEvent, SshShellHandle, TerminalSize},
     ssh_transport::AuthenticatedSshSession,
 };

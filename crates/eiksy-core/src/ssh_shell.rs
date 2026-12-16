@@ -53,7 +53,9 @@ pub enum SshShellEvent {
     Output(Vec<u8>),
     /// One or more output chunks were dropped because the bounded event queue was full.
     OutputTruncated,
-    Exited { status: Option<i32> },
+    Exited {
+        status: Option<i32>,
+    },
     Failed(SshShellError),
 }
 
@@ -183,7 +185,11 @@ fn run_shell(
     let mut channel = match session.channel_session() {
         Ok(channel) => channel,
         Err(_) => {
-            send_lifecycle_event(&events, SshShellEvent::Failed(SshShellError::ChannelOpen), &shutdown);
+            send_lifecycle_event(
+                &events,
+                SshShellEvent::Failed(SshShellError::ChannelOpen),
+                &shutdown,
+            );
             return;
         }
     };
@@ -195,11 +201,19 @@ fn run_shell(
         )
         .is_err()
     {
-        send_lifecycle_event(&events, SshShellEvent::Failed(SshShellError::PtyRequest), &shutdown);
+        send_lifecycle_event(
+            &events,
+            SshShellEvent::Failed(SshShellError::PtyRequest),
+            &shutdown,
+        );
         return;
     }
     if channel.shell().is_err() {
-        send_lifecycle_event(&events, SshShellEvent::Failed(SshShellError::ShellStart), &shutdown);
+        send_lifecycle_event(
+            &events,
+            SshShellEvent::Failed(SshShellError::ShellStart),
+            &shutdown,
+        );
         return;
     }
 
@@ -234,7 +248,11 @@ fn run_shell(
                 Ok(()) => pending_resize = None,
                 Err(error) => {
                     if std::io::Error::from(error).kind() != ErrorKind::WouldBlock {
-                        send_lifecycle_event(&events, SshShellEvent::Failed(SshShellError::Transport), &shutdown);
+                        send_lifecycle_event(
+                            &events,
+                            SshShellEvent::Failed(SshShellError::Transport),
+                            &shutdown,
+                        );
                         closing = true;
                     }
                 }

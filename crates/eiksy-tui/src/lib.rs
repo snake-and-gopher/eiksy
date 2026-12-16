@@ -19,12 +19,13 @@ use crossterm::{
 };
 use eiksy_core::{
     persistence::WorkspaceStore,
+    runtime_host::RuntimeSessionHost,
     runtime_sessions::{RuntimeSessionManager, RuntimeSessionProtocol, RuntimeSessionState},
     secure_storage::OsKeyring,
     sessions::{HistoryEntry, SessionProfile},
     ssh_connection::{connect_ssh_profile, SshConnectionError},
     ssh_profiles::import_openssh_profiles,
-    ssh_shell::{SshShellHandle, TerminalSize},
+    ssh_shell::TerminalSize,
     ssh_transport::{AuthenticatedSshSession, KnownHostsStore, SshTransportError},
     vault::{SecureStorageManager, SecureStorageState},
 };
@@ -81,6 +82,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut profiles = workspace.document().sessions.clone();
     let known_hosts = KnownHostsStore::new(paths.data_dir.join("known_hosts"));
     let mut runtime_sessions = RuntimeSessionManager::new();
+    let mut runtime_host = RuntimeSessionHost::new();
 
     loop {
         match run_menu(
@@ -92,33 +94,65 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             MenuAction::ShowHistory => run_history(&workspace.document().history)?,
             MenuAction::ShowRuntimeSessions => {
                 if let Some((session_id, protocol)) =
-                    run_runtime_sessions(&mut runtime_sessions, &profiles)?
+                    run_runtime_sessions(&mut runtime_sessions, &mut runtime_host, &profiles)?
                 {
-                    let profile_id = runtime_sessions
+                    let selected_state = runtime_sessions
                         .get(&session_id)
-                        .map(|session| session.profile_id.clone());
-                    if let Some(profile) = profile_id
-                        .and_then(|id| profiles.iter().find(|profile| profile.id == id).cloned())
-                    {
-                        let result = match protocol {
-                            RuntimeSessionProtocol::SshShell => connect_and_open_shell(
-                                &profile,
-                                &mut profiles,
-                                &mut workspace,
-                                &paths.data_dir,
-                                &known_hosts,
-                                &mut runtime_sessions,
-                                Some(session_id),
-                            ),
-                            RuntimeSessionProtocol::Sftp => connect_and_open_sftp(
-                                &profile,
-                                &mut profiles,
-                                &mut workspace,
-                                &paths.data_dir,
-                                &known_hosts,
-                                &mut runtime_sessions,
-                                Some(session_id),
-                            ),
+                        .map(|session| (session.profile_id.clone(), session.state));
+                    if let Some((profile_id, state)) = selected_state {
+                        let result = if protocol == RuntimeSessionProtocol::SshShell
+                            && state == RuntimeSessionState::Connected
+                        {
+                            match ssh_terminal::run_ssh_terminal(&mut runtime_host, &session_id) {
+                                Ok(ssh_terminal::SshTerminalExit::RemoteClosed) => {
+                                    runtime_sessions.mark_disconnected(
+                                        &session_id,
+                                        current_unix_timestamp()?,
+                                    )?;
+                                    Ok(())
+                                }
+                                Ok(ssh_terminal::SshTerminalExit::LocalDisconnect) => Ok(()),
+                                Err(error) => {
+                                    if !runtime_host.session_ids().contains(&session_id.as_str()) {
+                                        runtime_sessions.mark_disconnected(
+                                            &session_id,
+                                            current_unix_timestamp()?,
+                                        )?;
+                                    }
+                                    Err(Box::new(error) as Box<dyn Error>)
+                                }
+                            }
+                        } else if let Some(profile) = profiles
+                            .iter()
+                            .find(|profile| profile.id == profile_id)
+                            .cloned()
+                        {
+                            match protocol {
+                                RuntimeSessionProtocol::SshShell => connect_and_open_shell(
+                                    &profile,
+                                    &mut profiles,
+                                    &mut workspace,
+                                    &paths.data_dir,
+                                    &known_hosts,
+                                    &mut runtime_sessions,
+                                    &mut runtime_host,
+                                    Some(session_id),
+                                ),
+                                RuntimeSessionProtocol::Sftp => connect_and_open_sftp(
+                                    &profile,
+                                    &mut profiles,
+                                    &mut workspace,
+                                    &paths.data_dir,
+                                    &known_hosts,
+                                    &mut runtime_sessions,
+                                    Some(session_id),
+                                ),
+                            }
+                        } else {
+                            eprintln!("The profile for this runtime session no longer exists.");
+                            runtime_sessions.close(&session_id)?;
+                            wait_for_enter()?;
+                            Ok(())
                         };
                         if let Err(error) = result {
                             eprintln!("\nReconnect failed: {error}");
@@ -183,6 +217,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &paths.data_dir,
                     &known_hosts,
                     &mut runtime_sessions,
+                    &mut runtime_host,
                     None,
                 ) {
                     eprintln!("\nConnection failed: {error}");
@@ -414,6 +449,7 @@ fn run_history(history: &[HistoryEntry]) -> io::Result<()> {
 
 fn run_runtime_sessions(
     manager: &mut RuntimeSessionManager,
+    runtime_host: &mut RuntimeSessionHost,
     profiles: &[SessionProfile],
 ) -> io::Result<Option<(String, RuntimeSessionProtocol)>> {
     let _session = TerminalSession::enter()?;
@@ -444,7 +480,9 @@ fn run_runtime_sessions(
                         }
                     ),
                     session.protocol,
-                    profile_exists && session.state == RuntimeSessionState::Disconnected,
+                    profile_exists
+                        && (session.state == RuntimeSessionState::Disconnected
+                            || session.protocol == RuntimeSessionProtocol::SshShell),
                 )
             })
             .collect();
@@ -495,6 +533,11 @@ fn run_runtime_sessions(
                 }
                 KeyCode::Char('d') | KeyCode::Char('D') => {
                     if let Some((id, _, _, _)) = sessions.get(selected) {
+                        if runtime_host.session_ids().contains(&id.as_str()) {
+                            runtime_host.close_session(id).map_err(|error| {
+                                io::Error::other(format!("cannot close SSH runtime: {error}"))
+                            })?;
+                        }
                         manager.close(id).map_err(|error| {
                             io::Error::other(format!("cannot close runtime session: {error}"))
                         })?;
@@ -711,6 +754,7 @@ fn connect_and_open_shell(
     data_dir: &Path,
     known_hosts: &KnownHostsStore,
     runtime_sessions: &mut RuntimeSessionManager,
+    runtime_host: &mut RuntimeSessionHost,
     reconnect_id: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
     let mut storage = SecureStorageManager::new(data_dir, OsKeyring);
@@ -747,29 +791,40 @@ fn connect_and_open_shell(
             return Err(error.into());
         }
     };
-    runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
-    let shell = match SshShellHandle::start(
+    if let Err(error) = runtime_host.start_shell(
+        runtime_id.clone(),
         connection,
         TerminalSize {
             columns: u32::from(columns),
             rows: u32::from(rows),
         },
     ) {
-        Ok(shell) => shell,
-        Err(error) => {
-            runtime_sessions.mark_disconnected(&runtime_id, current_unix_timestamp()?)?;
-            return Err(io::Error::other(format!("cannot start SSH shell: {error:?}")).into());
-        }
-    };
+        runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
+        return Err(io::Error::other(format!("cannot start SSH shell: {error}")).into());
+    }
+    runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
     println!(
-        "Connected to {}. Press Ctrl+Shift+Q to disconnect and return to Eiksy.",
+        "Connected to {}. Press Ctrl+Shift+Q to detach and return to Eiksy.",
         profile.name
     );
-    let terminal_result = ssh_terminal::run_ssh_terminal(shell);
-    runtime_sessions.mark_disconnected(&runtime_id, current_unix_timestamp()?)?;
-    terminal_result?;
-    println!("SSH session disconnected. Use 'r' to reconnect or close its runtime record.");
-    Ok(())
+    let terminal_result = ssh_terminal::run_ssh_terminal(runtime_host, &runtime_id);
+    match terminal_result {
+        Ok(ssh_terminal::SshTerminalExit::LocalDisconnect) => {
+            println!("SSH shell remains connected. Select it in Runtime sessions to reattach.");
+            Ok(())
+        }
+        Ok(ssh_terminal::SshTerminalExit::RemoteClosed) => {
+            runtime_sessions.mark_disconnected(&runtime_id, current_unix_timestamp()?)?;
+            println!("Remote SSH shell closed.");
+            Ok(())
+        }
+        Err(error) => {
+            if !runtime_host.session_ids().contains(&runtime_id.as_str()) {
+                runtime_sessions.mark_disconnected(&runtime_id, current_unix_timestamp()?)?;
+            }
+            Err(error.into())
+        }
+    }
 }
 
 fn connect_and_open_sftp(

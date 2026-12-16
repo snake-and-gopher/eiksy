@@ -288,7 +288,7 @@ fn run_shell(
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => {}
             Err(_) => {
-                let _ = events.send(SshShellEvent::Failed(SshShellError::Transport));
+                send_lifecycle_event(&events, SshShellEvent::Failed(SshShellError::Transport), &shutdown);
                 closing = true;
             }
         }

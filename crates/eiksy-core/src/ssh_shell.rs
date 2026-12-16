@@ -244,20 +244,27 @@ fn run_shell(
                 }
             }
             Ok(read) => {
-                if output_truncated {
+                let can_forward_output = if output_truncated {
                     match events.try_send(SshShellEvent::OutputTruncated) {
-                        Ok(()) => output_truncated = false,
-                        Err(TrySendError::Full(_)) => continue,
+                        Ok(()) => {
+                            output_truncated = false;
+                            true
+                        }
+                        Err(TrySendError::Full(_)) => false,
                         Err(TrySendError::Disconnected(_)) => {
                             closing = true;
-                            continue;
+                            false
                         }
                     }
-                }
-                match events.try_send(SshShellEvent::Output(read_buffer[..read].to_vec())) {
-                    Ok(()) => {}
-                    Err(TrySendError::Full(_)) => output_truncated = true,
-                    Err(TrySendError::Disconnected(_)) => closing = true,
+                } else {
+                    true
+                };
+                if can_forward_output {
+                    match events.try_send(SshShellEvent::Output(read_buffer[..read].to_vec())) {
+                        Ok(()) => {}
+                        Err(TrySendError::Full(_)) => output_truncated = true,
+                        Err(TrySendError::Disconnected(_)) => closing = true,
+                    }
                 }
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => {}

@@ -117,7 +117,7 @@ impl RuntimeSessionHost {
     /// Poll one event without blocking the UI event loop.
     pub fn try_recv_event(&self, id: &str) -> Result<Option<SshShellEvent>, RuntimeHostError> {
         let shell = self.shells.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
-        if !shell.attached {
+        if !self.attachments.contains(id) {
             return Err(RuntimeHostError::NotAttached);
         }
         match shell.handle.events().try_recv() {

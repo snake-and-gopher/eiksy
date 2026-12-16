@@ -5,7 +5,7 @@ use std::{
     io::{ErrorKind, Read, Write},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, Sender, SyncSender, TryRecvError, TrySendError},
+        mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
         Arc,
     },
     thread::{self, JoinHandle},
@@ -15,6 +15,7 @@ use std::{
 const MAX_INPUT_CHUNK: usize = 64 * 1024;
 const READ_BUFFER_SIZE: usize = 16 * 1024;
 const COMMAND_QUEUE_CAPACITY: usize = 128;
+const EVENT_QUEUE_CAPACITY: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalSize {
@@ -50,6 +51,8 @@ pub enum SshShellError {
 pub enum SshShellEvent {
     Started,
     Output(Vec<u8>),
+    /// One or more output chunks were dropped because the bounded event queue was full.
+    OutputTruncated,
     Exited { status: Option<i32> },
     Failed(SshShellError),
 }
@@ -74,7 +77,7 @@ impl SshShellHandle {
     ) -> Result<Self, SshShellError> {
         let terminal_size = terminal_size.validate()?;
         let (command_tx, command_rx) = mpsc::sync_channel(COMMAND_QUEUE_CAPACITY);
-        let (event_tx, event_rx) = mpsc::channel();
+        let (event_tx, event_rx) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
         let shutdown = Arc::new(AtomicBool::new(false));
         let worker_shutdown = shutdown.clone();
         let worker = thread::Builder::new()
@@ -154,7 +157,7 @@ fn run_shell(
     connection: AuthenticatedSshSession,
     size: TerminalSize,
     commands: Receiver<Command>,
-    events: Sender<SshShellEvent>,
+    events: SyncSender<SshShellEvent>,
     shutdown: Arc<AtomicBool>,
 ) {
     let session = connection.session();
@@ -189,6 +192,7 @@ fn run_shell(
     let mut pending_input = Vec::<u8>::new();
     let mut pending_resize = None;
     let mut closing = false;
+    let mut output_truncated = false;
 
     while !closing && !shutdown.load(Ordering::Acquire) {
         loop {
@@ -240,11 +244,20 @@ fn run_shell(
                 }
             }
             Ok(read) => {
-                if events
-                    .send(SshShellEvent::Output(read_buffer[..read].to_vec()))
-                    .is_err()
-                {
-                    closing = true;
+                if output_truncated {
+                    match events.try_send(SshShellEvent::OutputTruncated) {
+                        Ok(()) => output_truncated = false,
+                        Err(TrySendError::Full(_)) => continue,
+                        Err(TrySendError::Disconnected(_)) => {
+                            closing = true;
+                            continue;
+                        }
+                    }
+                }
+                match events.try_send(SshShellEvent::Output(read_buffer[..read].to_vec())) {
+                    Ok(()) => {}
+                    Err(TrySendError::Full(_)) => output_truncated = true,
+                    Err(TrySendError::Disconnected(_)) => closing = true,
                 }
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => {}

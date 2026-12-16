@@ -103,17 +103,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let result = if protocol == RuntimeSessionProtocol::SshShell
                             && state == RuntimeSessionState::Connected
                         {
-                            ssh_terminal::run_ssh_terminal(&mut runtime_host, &session_id)
-                                .map(|exit| {
-                                    if exit == ssh_terminal::SshTerminalExit::RemoteClosed {
-                                        runtime_sessions.mark_disconnected(
-                                            &session_id,
-                                            current_unix_timestamp().unwrap_or_default(),
-                                        )?;
-                                    }
+                            match ssh_terminal::run_ssh_terminal(&mut runtime_host, &session_id) {
+                                Ok(ssh_terminal::SshTerminalExit::RemoteClosed) => {
+                                    runtime_sessions.mark_disconnected(
+                                        &session_id,
+                                        current_unix_timestamp()?,
+                                    )?;
                                     Ok(())
-                                })
-                                .and_then(|result| result)
+                                }
+                                Ok(ssh_terminal::SshTerminalExit::LocalDisconnect) => Ok(()),
+                                Err(error) => Err(Box::new(error) as Box<dyn Error>),
+                            }
                         } else if let Some(profile) =
                             profiles.iter().find(|profile| profile.id == profile_id).cloned()
                         {
@@ -781,7 +781,6 @@ fn connect_and_open_shell(
             return Err(error.into());
         }
     };
-    runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
     if let Err(error) = runtime_host.start_shell(
         runtime_id.clone(),
         connection,
@@ -790,7 +789,7 @@ fn connect_and_open_shell(
             rows: u32::from(rows),
         },
     ) {
-        runtime_sessions.mark_disconnected(&runtime_id, current_unix_timestamp()?)?;
+        runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
         return Err(io::Error::other(format!("cannot start SSH shell: {error}")).into());
     }
     runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;

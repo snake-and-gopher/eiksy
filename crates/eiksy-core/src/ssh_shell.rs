@@ -312,6 +312,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shell_output_queue_is_bounded_and_reports_truncation() {
+        let (events, receiver) = mpsc::sync_channel(1);
+        events.try_send(SshShellEvent::Output(vec![1])).unwrap();
+        assert!(matches!(
+            events.try_send(SshShellEvent::Output(vec![2])),
+            Err(TrySendError::Full(_))
+        ));
+        assert!(matches!(
+            events.try_send(SshShellEvent::OutputTruncated),
+            Err(TrySendError::Full(_))
+        ));
+        assert_eq!(receiver.try_recv().unwrap(), SshShellEvent::Output(vec![1]));
+        events.try_send(SshShellEvent::OutputTruncated).unwrap();
+        assert_eq!(receiver.try_recv().unwrap(), SshShellEvent::OutputTruncated);
+    }
+
+    #[test]
+    fn shutdown_does_not_wait_for_a_full_event_queue() {
+        let (events, _receiver) = mpsc::sync_channel(1);
+        events.try_send(SshShellEvent::Started).unwrap();
+        let shutdown = AtomicBool::new(true);
+        send_lifecycle_event(&events, SshShellEvent::Exited { status: None }, &shutdown);
+    }
+
+    #[test]
     fn terminal_dimensions_must_be_nonzero_and_bounded() {
         assert!(TerminalSize {
             columns: 80,

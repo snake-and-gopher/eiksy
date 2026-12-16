@@ -3,7 +3,10 @@ use crossterm::{
     event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     terminal::{disable_raw_mode, enable_raw_mode},
 };
-use eiksy_core::ssh_shell::{SshShellError, SshShellEvent, SshShellHandle, TerminalSize};
+use eiksy_core::{
+    runtime_host::{RuntimeHostError, RuntimeSessionHost},
+    ssh_shell::{SshShellError, SshShellEvent, TerminalSize},
+};
 use std::{
     io::{self, Write},
     time::Duration,
@@ -31,83 +34,104 @@ pub enum SshTerminalExit {
     LocalDisconnect,
 }
 
-/// Attach the local terminal to an already authenticated core shell.
-/// Ctrl+Shift+Q disconnects locally without sending input to the remote shell.
-/// Local raw mode is restored on every return path.
-pub fn run_ssh_terminal(shell: SshShellHandle) -> io::Result<SshTerminalExit> {
+/// Attach the local terminal to a core-owned shell. A local disconnect only
+/// detaches this view; the host keeps the SSH worker and remote channel alive.
+pub fn run_ssh_terminal(
+    host: &mut RuntimeSessionHost,
+    session_id: &str,
+) -> io::Result<SshTerminalExit> {
+    host.attach(session_id).map_err(map_host_error)?;
+    let result = run_attached_terminal(host, session_id);
+    match result {
+        Ok(SshTerminalExit::LocalDisconnect) => {
+            host.detach(session_id).map_err(map_host_error)?;
+            Ok(SshTerminalExit::LocalDisconnect)
+        }
+        Ok(SshTerminalExit::RemoteClosed) => {
+            host.close_session(session_id).map_err(map_host_error)?;
+            Ok(SshTerminalExit::RemoteClosed)
+        }
+        Err(error) => {
+            // Terminal I/O errors detach the view but do not destroy a live shell.
+            let _ = host.detach(session_id);
+            Err(error)
+        }
+    }
+}
+
+fn run_attached_terminal(
+    host: &mut RuntimeSessionHost,
+    session_id: &str,
+) -> io::Result<SshTerminalExit> {
     let _terminal = RawTerminal::enter()?;
     let mut stdout = io::stdout();
     let (columns, rows) = crossterm::terminal::size()?;
-    shell
-        .resize(TerminalSize {
+    host.resize(
+        session_id,
+        TerminalSize {
             columns: u32::from(columns),
             rows: u32::from(rows),
-        })
-        .map_err(map_shell_error)?;
+        },
+    )
+    .map_err(map_host_error)?;
 
-    let mut finished = false;
-    let mut local_disconnect = false;
-    let mut remote_closed = false;
-    while !finished {
+    loop {
         if event::poll(Duration::from_millis(8))? {
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
                     if is_disconnect_key(key) {
-                        local_disconnect = true;
-                        finished = true;
-                        break;
+                        return Ok(SshTerminalExit::LocalDisconnect);
                     }
                     if let Some(bytes) = encode_key(key) {
-                        shell.send_input(&bytes).map_err(map_shell_error)?;
+                        host.send_input(session_id, &bytes)
+                            .map_err(map_host_error)?;
                     }
                 }
-                Event::Paste(text) => shell.send_input(text.as_bytes()).map_err(map_shell_error)?,
-                Event::Resize(columns, rows) => shell
-                    .resize(TerminalSize {
-                        columns: u32::from(columns),
-                        rows: u32::from(rows),
-                    })
-                    .map_err(map_shell_error)?,
+                Event::Paste(text) => host
+                    .send_input(session_id, text.as_bytes())
+                    .map_err(map_host_error)?,
+                Event::Resize(columns, rows) => host
+                    .resize(
+                        session_id,
+                        TerminalSize {
+                            columns: u32::from(columns),
+                            rows: u32::from(rows),
+                        },
+                    )
+                    .map_err(map_host_error)?,
                 _ => {}
             }
         }
 
         loop {
-            match shell.events().try_recv() {
-                Ok(SshShellEvent::Started) => {}
-                Ok(SshShellEvent::OutputTruncated) => {
-                    stdout.write_all(b"\r\n[SSH output truncated while detached or busy]\r\n")?;
+            match host
+                .try_recv_event(session_id)
+                .map_err(map_host_error)?
+            {
+                Some(SshShellEvent::Started) => {}
+                Some(SshShellEvent::OutputTruncated) => {
+                    stdout.write_all(b"\\r\\n[SSH output truncated while detached or busy]\\r\\n")?;
                     stdout.flush()?;
                 }
-                Ok(SshShellEvent::Output(bytes)) => {
+                Some(SshShellEvent::Output(bytes)) => {
                     stdout.write_all(&bytes)?;
                     stdout.flush()?;
                 }
-                Ok(SshShellEvent::Exited { .. }) => {
-                    remote_closed = true;
-                    finished = true;
-                    break;
+                Some(SshShellEvent::Exited { .. }) => {
+                    return Ok(SshTerminalExit::RemoteClosed);
                 }
-                Ok(SshShellEvent::Failed(error)) => return Err(map_shell_error(error)),
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "SSH shell worker stopped unexpectedly",
-                    ))
+                Some(SshShellEvent::Failed(error)) => {
+                    let _ = host.close_session(session_id);
+                    return Err(map_shell_error(error));
                 }
+                None => break,
             }
         }
     }
+}
 
-    shell.close().map_err(map_shell_error)?;
-    Ok(if local_disconnect {
-        SshTerminalExit::LocalDisconnect
-    } else if remote_closed {
-        SshTerminalExit::RemoteClosed
-    } else {
-        SshTerminalExit::RemoteClosed
-    })
+fn map_host_error(error: RuntimeHostError) -> io::Error {
+    io::Error::other(format!("SSH runtime host: {error}"))
 }
 
 fn is_disconnect_key(key: KeyEvent) -> bool {

@@ -23,7 +23,9 @@ impl std::fmt::Display for RuntimeHostError {
             Self::InvalidSessionId => formatter.write_str("runtime session ID is invalid"),
             Self::DuplicateSession => formatter.write_str("runtime session already exists"),
             Self::SessionNotFound => formatter.write_str("runtime session was not found"),
-            Self::AlreadyAttached => formatter.write_str("runtime session already has an attached view"),
+            Self::AlreadyAttached => {
+                formatter.write_str("runtime session already has an attached view")
+            }
             Self::NotAttached => formatter.write_str("runtime session has no attached view"),
             Self::Shell(error) => write!(formatter, "SSH shell operation failed: {error:?}"),
         }
@@ -97,7 +99,10 @@ impl RuntimeSessionHost {
     }
 
     pub fn send_input(&self, id: &str, bytes: &[u8]) -> Result<(), RuntimeHostError> {
-        let shell = self.shells.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
+        let shell = self
+            .shells
+            .get(id)
+            .ok_or(RuntimeHostError::SessionNotFound)?;
         if !self.attachments.contains(id) {
             return Err(RuntimeHostError::NotAttached);
         }
@@ -129,7 +134,10 @@ impl RuntimeSessionHost {
 
     /// Explicitly close a remote session and join its worker.
     pub fn close_session(&mut self, id: &str) -> Result<(), RuntimeHostError> {
-        let shell = self.shells.remove(id).ok_or(RuntimeHostError::SessionNotFound)?;
+        let shell = self
+            .shells
+            .remove(id)
+            .ok_or(RuntimeHostError::SessionNotFound)?;
         self.attachments.remove_if_attached(id);
         shell.handle.close()?;
         Ok(())
@@ -189,7 +197,10 @@ mod tests {
     fn attachment_is_exclusive_and_detach_allows_reattach() {
         let mut registry = AttachmentRegistry::default();
         registry.attach("shell-1").unwrap();
-        assert_eq!(registry.attach("shell-1"), Err(RuntimeHostError::AlreadyAttached));
+        assert_eq!(
+            registry.attach("shell-1"),
+            Err(RuntimeHostError::AlreadyAttached)
+        );
         registry.detach("shell-1").unwrap();
         registry.attach("shell-1").unwrap();
     }
@@ -197,12 +208,18 @@ mod tests {
     #[test]
     fn detach_requires_an_attached_view() {
         let mut registry = AttachmentRegistry::default();
-        assert_eq!(registry.detach("shell-1"), Err(RuntimeHostError::NotAttached));
+        assert_eq!(
+            registry.detach("shell-1"),
+            Err(RuntimeHostError::NotAttached)
+        );
     }
 
     #[test]
     fn session_ids_are_bounded_and_non_empty() {
-        assert_eq!(validate_session_id(""), Err(RuntimeHostError::InvalidSessionId));
+        assert_eq!(
+            validate_session_id(""),
+            Err(RuntimeHostError::InvalidSessionId)
+        );
         assert_eq!(
             validate_session_id(&"x".repeat(MAX_RUNTIME_SESSION_ID_BYTES + 1)),
             Err(RuntimeHostError::InvalidSessionId)

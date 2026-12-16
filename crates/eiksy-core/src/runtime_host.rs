@@ -40,7 +40,6 @@ impl From<SshShellError> for RuntimeHostError {
 
 struct RuntimeShell {
     handle: SshShellHandle,
-    attached: bool,
 }
 
 /// Owns live shell workers independently of the TUI view lifetime.
@@ -50,6 +49,7 @@ struct RuntimeShell {
 #[derive(Default)]
 pub struct RuntimeSessionHost {
     shells: BTreeMap<String, RuntimeShell>,
+    attachments: AttachmentRegistry,
 }
 
 impl RuntimeSessionHost {
@@ -69,40 +69,36 @@ impl RuntimeSessionHost {
             return Err(RuntimeHostError::DuplicateSession);
         }
         let handle = SshShellHandle::start(connection, terminal_size)?;
-        self.shells.insert(id, RuntimeShell { handle, attached: false });
+        self.shells.insert(id, RuntimeShell { handle });
         Ok(())
     }
 
     /// Attach one local view. A second view cannot attach until the first detaches.
     pub fn attach(&mut self, id: &str) -> Result<(), RuntimeHostError> {
-        let shell = self.shells.get_mut(id).ok_or(RuntimeHostError::SessionNotFound)?;
-        if shell.attached {
-            return Err(RuntimeHostError::AlreadyAttached);
+        if !self.shells.contains_key(id) {
+            return Err(RuntimeHostError::SessionNotFound);
         }
-        shell.attached = true;
-        Ok(())
+        self.attachments.attach(id)
     }
 
     /// Detach the local view while keeping the remote shell and worker alive.
     pub fn detach(&mut self, id: &str) -> Result<(), RuntimeHostError> {
-        let shell = self.shells.get_mut(id).ok_or(RuntimeHostError::SessionNotFound)?;
-        if !shell.attached {
-            return Err(RuntimeHostError::NotAttached);
+        if !self.shells.contains_key(id) {
+            return Err(RuntimeHostError::SessionNotFound);
         }
-        shell.attached = false;
-        Ok(())
+        self.attachments.detach(id)
     }
 
     pub fn is_attached(&self, id: &str) -> Result<bool, RuntimeHostError> {
         self.shells
             .get(id)
-            .map(|shell| shell.attached)
+            .map(|_| self.attachments.contains(id))
             .ok_or(RuntimeHostError::SessionNotFound)
     }
 
     pub fn send_input(&self, id: &str, bytes: &[u8]) -> Result<(), RuntimeHostError> {
         let shell = self.shells.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
-        if !shell.attached {
+        if !self.attachments.contains(id) {
             return Err(RuntimeHostError::NotAttached);
         }
         shell.handle.send_input(bytes)?;
@@ -134,6 +130,7 @@ impl RuntimeSessionHost {
     /// Explicitly close a remote session and join its worker.
     pub fn close_session(&mut self, id: &str) -> Result<(), RuntimeHostError> {
         let shell = self.shells.remove(id).ok_or(RuntimeHostError::SessionNotFound)?;
+        self.attachments.remove_if_attached(id);
         shell.handle.close()?;
         Ok(())
     }
@@ -173,6 +170,14 @@ impl AttachmentRegistry {
             return Err(RuntimeHostError::NotAttached);
         }
         Ok(())
+    }
+
+    fn contains(&self, id: &str) -> bool {
+        self.attached.contains(id)
+    }
+
+    fn remove_if_attached(&mut self, id: &str) {
+        self.attached.remove(id);
     }
 }
 

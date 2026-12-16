@@ -2,7 +2,7 @@
 use crate::sftp::{SftpClient, SftpDirectoryEntry};
 use crate::ssh_transport::AuthenticatedSshSession;
 use std::{
-    sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
+    sync::{\n        atomic::{AtomicBool, Ordering},\n        mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},\n        Arc,\n    },
     thread::{self, JoinHandle},
 };
 
@@ -52,7 +52,7 @@ pub struct RuntimeSftpWorker {
 impl RuntimeSftpWorker {
     pub fn start(connection: AuthenticatedSshSession) -> Result<Self, RuntimeSftpError> {
         let (command_tx, command_rx) = mpsc::sync_channel(COMMAND_CAPACITY);
-        let (event_tx, event_rx) = mpsc::sync_channel(EVENT_CAPACITY);
+        let (event_tx, event_rx) = mpsc::sync_channel(EVENT_CAPACITY);\n        let response_overflowed = Arc::new(AtomicBool::new(false));\n        let worker_overflowed = Arc::clone(&response_overflowed);
         let worker = thread::Builder::new()
             .name("eiksy-core-sftp".to_owned())
             .spawn(move || {
@@ -91,11 +91,11 @@ impl RuntimeSftpWorker {
                         },
                     };
                     // Never block a worker because its view is detached or slow.
-                    let _ = event_tx.try_send(event);
+                    if event_tx.try_send(event).is_err() {\n                        worker_overflowed.store(true, Ordering::Release);\n                    }
                 }
             })
             .map_err(|_| RuntimeSftpError::WorkerStopped)?;
-        Ok(Self { commands: Some(command_tx), events: event_rx, worker: Some(worker) })
+        Ok(Self {\n            commands: Some(command_tx),\n            events: event_rx,\n            worker: Some(worker),\n            response_overflowed,\n        })
     }
 
     pub fn list_directory(&self, path: impl Into<String>) -> Result<(), RuntimeSftpError> {

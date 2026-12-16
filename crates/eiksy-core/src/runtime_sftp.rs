@@ -17,7 +17,6 @@ pub enum RuntimeSftpError {
     FileTooLarge,
     WorkerStopped,
 }
-
 impl std::fmt::Display for RuntimeSftpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -37,16 +36,15 @@ pub enum RuntimeSftpEvent {
     Uploaded { remote: String },
     Failed { operation: &'static str, message: String },
 }
-
 enum Command {
     List(String),
     Download(String),
     Upload { remote: String, bytes: Vec<u8> },
 }
 
-/// Owns one SFTP worker. Queues are bounded and the worker never blocks the UI.
+/// Owns one SFTP worker. Request and response queues are bounded.
 pub struct RuntimeSftpWorker {
-    commands: SyncSender<Command>,
+    commands: Option<SyncSender<Command>>,
     events: Receiver<RuntimeSftpEvent>,
     worker: Option<JoinHandle<()>>,
 }
@@ -92,29 +90,26 @@ impl RuntimeSftpWorker {
                             },
                         },
                     };
-                    // A slow or detached view cannot block this worker indefinitely.
+                    // Never block a worker because its view is detached or slow.
                     let _ = event_tx.try_send(event);
                 }
             })
             .map_err(|_| RuntimeSftpError::WorkerStopped)?;
-        Ok(Self { commands: command_tx, events: event_rx, worker: Some(worker) })
+        Ok(Self { commands: Some(command_tx), events: event_rx, worker: Some(worker) })
     }
 
     pub fn list_directory(&self, path: impl Into<String>) -> Result<(), RuntimeSftpError> {
         self.send(Command::List(path.into()))
     }
-
     pub fn download(&self, remote: impl Into<String>) -> Result<(), RuntimeSftpError> {
         self.send(Command::Download(remote.into()))
     }
-
     pub fn upload(&self, remote: impl Into<String>, bytes: Vec<u8>) -> Result<(), RuntimeSftpError> {
         if bytes.len() > MAX_FILE_BYTES {
             return Err(RuntimeSftpError::FileTooLarge);
         }
         self.send(Command::Upload { remote: remote.into(), bytes })
     }
-
     pub fn try_recv_event(&self) -> Result<Option<RuntimeSftpEvent>, RuntimeSftpError> {
         match self.events.try_recv() {
             Ok(event) => Ok(Some(event)),
@@ -122,44 +117,39 @@ impl RuntimeSftpWorker {
             Err(TryRecvError::Disconnected) => Err(RuntimeSftpError::WorkerStopped),
         }
     }
-
     fn send(&self, command: Command) -> Result<(), RuntimeSftpError> {
-        match self.commands.try_send(command) {
+        match self.commands.as_ref().ok_or(RuntimeSftpError::WorkerStopped)?.try_send(command) {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(_)) => Err(RuntimeSftpError::QueueFull),
             Err(TrySendError::Disconnected(_)) => Err(RuntimeSftpError::WorkerStopped),
         }
     }
-
     pub fn close(mut self) {
-        drop(self.commands);
+        self.stop();
+    }
+    fn stop(&mut self) {
+        self.commands.take();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
     }
 }
-
 impl Drop for RuntimeSftpWorker {
     fn drop(&mut self) {
-        // Dropping the sender lets the worker finish its current operation and exit.
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+        self.stop();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
-    fn transfer_limit_is_enforced_before_queueing() {
+    fn transfer_limit_is_sixteen_mib() {
         assert_eq!(MAX_FILE_BYTES, 16 * 1024 * 1024);
         assert_eq!(RuntimeSftpError::FileTooLarge.to_string(), "file exceeds the 16 MiB transfer limit");
     }
-
     #[test]
-    fn queue_and_worker_errors_are_stable() {
+    fn queue_and_worker_errors_have_stable_messages() {
         assert_eq!(RuntimeSftpError::QueueFull.to_string(), "SFTP request queue is full");
         assert_eq!(RuntimeSftpError::WorkerStopped.to_string(), "SFTP worker has stopped");
     }

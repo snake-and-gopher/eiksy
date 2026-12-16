@@ -107,7 +107,7 @@ impl RuntimeSessionHost {
 
     pub fn resize(&self, id: &str, size: TerminalSize) -> Result<(), RuntimeHostError> {
         let shell = self.shells.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
-        if !shell.attached {
+        if !self.attachments.contains(id) {
             return Err(RuntimeHostError::NotAttached);
         }
         shell.handle.resize(size)?;

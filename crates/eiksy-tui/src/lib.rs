@@ -822,6 +822,7 @@ fn connect_and_open_shell(
             }
             Err(error.into())
         }
+    }
 }
 
 fn connect_and_open_sftp(

@@ -110,7 +110,7 @@ fn run_attached_terminal(
             {
                 Some(SshShellEvent::Started) => {}
                 Some(SshShellEvent::OutputTruncated) => {
-                    stdout.write_all(b"\\r\\n[SSH output truncated while detached or busy]\\r\\n")?;
+                    stdout.write_all(b"\r\n[SSH output truncated while detached or busy]\r\n")?;
                     stdout.flush()?;
                 }
                 Some(SshShellEvent::Output(bytes)) => {

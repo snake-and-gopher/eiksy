@@ -122,8 +122,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     Err(Box::new(error) as Box<dyn Error>)
                                 }
                             }
-                        } else if let Some(profile) =
-                            profiles.iter().find(|profile| profile.id == profile_id).cloned()
+                        } else if let Some(profile) = profiles
+                            .iter()
+                            .find(|profile| profile.id == profile_id)
+                            .cloned()
                         {
                             match protocol {
                                 RuntimeSessionProtocol::SshShell => connect_and_open_shell(

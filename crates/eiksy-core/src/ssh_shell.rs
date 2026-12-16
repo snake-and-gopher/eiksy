@@ -5,7 +5,7 @@ use std::{
     io::{ErrorKind, Read, Write},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, Sender, SyncSender, TryRecvError, TrySendError},
+        mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
         Arc,
     },
     thread::{self, JoinHandle},
@@ -15,6 +15,7 @@ use std::{
 const MAX_INPUT_CHUNK: usize = 64 * 1024;
 const READ_BUFFER_SIZE: usize = 16 * 1024;
 const COMMAND_QUEUE_CAPACITY: usize = 128;
+const EVENT_QUEUE_CAPACITY: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalSize {
@@ -50,7 +51,11 @@ pub enum SshShellError {
 pub enum SshShellEvent {
     Started,
     Output(Vec<u8>),
-    Exited { status: Option<i32> },
+    /// One or more output chunks were dropped because the bounded event queue was full.
+    OutputTruncated,
+    Exited {
+        status: Option<i32>,
+    },
     Failed(SshShellError),
 }
 
@@ -74,7 +79,7 @@ impl SshShellHandle {
     ) -> Result<Self, SshShellError> {
         let terminal_size = terminal_size.validate()?;
         let (command_tx, command_rx) = mpsc::sync_channel(COMMAND_QUEUE_CAPACITY);
-        let (event_tx, event_rx) = mpsc::channel();
+        let (event_tx, event_rx) = mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
         let shutdown = Arc::new(AtomicBool::new(false));
         let worker_shutdown = shutdown.clone();
         let worker = thread::Builder::new()
@@ -150,18 +155,41 @@ impl Drop for SshShellHandle {
     }
 }
 
+fn send_lifecycle_event(
+    events: &SyncSender<SshShellEvent>,
+    mut event: SshShellEvent,
+    shutdown: &AtomicBool,
+) {
+    loop {
+        match events.try_send(event) {
+            Ok(()) | Err(TrySendError::Disconnected(_)) => return,
+            Err(TrySendError::Full(returned)) => {
+                if shutdown.load(Ordering::Acquire) {
+                    return;
+                }
+                event = returned;
+                thread::sleep(Duration::from_millis(8));
+            }
+        }
+    }
+}
+
 fn run_shell(
     connection: AuthenticatedSshSession,
     size: TerminalSize,
     commands: Receiver<Command>,
-    events: Sender<SshShellEvent>,
+    events: SyncSender<SshShellEvent>,
     shutdown: Arc<AtomicBool>,
 ) {
     let session = connection.session();
     let mut channel = match session.channel_session() {
         Ok(channel) => channel,
         Err(_) => {
-            let _ = events.send(SshShellEvent::Failed(SshShellError::ChannelOpen));
+            send_lifecycle_event(
+                &events,
+                SshShellEvent::Failed(SshShellError::Transport),
+                &shutdown,
+            );
             return;
         }
     };
@@ -173,22 +201,31 @@ fn run_shell(
         )
         .is_err()
     {
-        let _ = events.send(SshShellEvent::Failed(SshShellError::PtyRequest));
+        send_lifecycle_event(
+            &events,
+            SshShellEvent::Failed(SshShellError::PtyRequest),
+            &shutdown,
+        );
         return;
     }
     if channel.shell().is_err() {
-        let _ = events.send(SshShellEvent::Failed(SshShellError::ShellStart));
+        send_lifecycle_event(
+            &events,
+            SshShellEvent::Failed(SshShellError::ShellStart),
+            &shutdown,
+        );
         return;
     }
 
     // Non-blocking mode lets the worker poll input/resize/close commands without
     // tying cancellation latency to a remote terminal read.
     session.set_blocking(false);
-    let _ = events.send(SshShellEvent::Started);
+    send_lifecycle_event(&events, SshShellEvent::Started, &shutdown);
     let mut read_buffer = [0_u8; READ_BUFFER_SIZE];
     let mut pending_input = Vec::<u8>::new();
     let mut pending_resize = None;
     let mut closing = false;
+    let mut output_truncated = false;
 
     while !closing && !shutdown.load(Ordering::Acquire) {
         loop {
@@ -211,7 +248,11 @@ fn run_shell(
                 Ok(()) => pending_resize = None,
                 Err(error) => {
                     if std::io::Error::from(error).kind() != ErrorKind::WouldBlock {
-                        let _ = events.send(SshShellEvent::Failed(SshShellError::Transport));
+                        send_lifecycle_event(
+                            &events,
+                            SshShellEvent::Failed(SshShellError::Transport),
+                            &shutdown,
+                        );
                         closing = true;
                     }
                 }
@@ -226,7 +267,11 @@ fn run_shell(
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {}
                 Err(_) => {
-                    let _ = events.send(SshShellEvent::Failed(SshShellError::Transport));
+                    send_lifecycle_event(
+                        &events,
+                        SshShellEvent::Failed(SshShellError::Transport),
+                        &shutdown,
+                    );
                     closing = true;
                     continue;
                 }
@@ -240,16 +285,36 @@ fn run_shell(
                 }
             }
             Ok(read) => {
-                if events
-                    .send(SshShellEvent::Output(read_buffer[..read].to_vec()))
-                    .is_err()
-                {
-                    closing = true;
+                let can_forward_output = if output_truncated {
+                    match events.try_send(SshShellEvent::OutputTruncated) {
+                        Ok(()) => {
+                            output_truncated = false;
+                            true
+                        }
+                        Err(TrySendError::Full(_)) => false,
+                        Err(TrySendError::Disconnected(_)) => {
+                            closing = true;
+                            false
+                        }
+                    }
+                } else {
+                    true
+                };
+                if can_forward_output {
+                    match events.try_send(SshShellEvent::Output(read_buffer[..read].to_vec())) {
+                        Ok(()) => {}
+                        Err(TrySendError::Full(_)) => output_truncated = true,
+                        Err(TrySendError::Disconnected(_)) => closing = true,
+                    }
                 }
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => {}
             Err(_) => {
-                let _ = events.send(SshShellEvent::Failed(SshShellError::Transport));
+                send_lifecycle_event(
+                    &events,
+                    SshShellEvent::Failed(SshShellError::Transport),
+                    &shutdown,
+                );
                 closing = true;
             }
         }
@@ -265,12 +330,37 @@ fn run_shell(
     let _ = channel.send_eof();
     let _ = channel.close();
     let status = channel.exit_status().ok();
-    let _ = events.send(SshShellEvent::Exited { status });
+    send_lifecycle_event(&events, SshShellEvent::Exited { status }, &shutdown);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_output_queue_is_bounded_and_reports_truncation() {
+        let (events, receiver) = mpsc::sync_channel(1);
+        events.try_send(SshShellEvent::Output(vec![1])).unwrap();
+        assert!(matches!(
+            events.try_send(SshShellEvent::Output(vec![2])),
+            Err(TrySendError::Full(_))
+        ));
+        assert!(matches!(
+            events.try_send(SshShellEvent::OutputTruncated),
+            Err(TrySendError::Full(_))
+        ));
+        assert_eq!(receiver.try_recv().unwrap(), SshShellEvent::Output(vec![1]));
+        events.try_send(SshShellEvent::OutputTruncated).unwrap();
+        assert_eq!(receiver.try_recv().unwrap(), SshShellEvent::OutputTruncated);
+    }
+
+    #[test]
+    fn shutdown_does_not_wait_for_a_full_event_queue() {
+        let (events, _receiver) = mpsc::sync_channel(1);
+        events.try_send(SshShellEvent::Started).unwrap();
+        let shutdown = AtomicBool::new(true);
+        send_lifecycle_event(&events, SshShellEvent::Exited { status: None }, &shutdown);
+    }
 
     #[test]
     fn terminal_dimensions_must_be_nonzero_and_bounded() {

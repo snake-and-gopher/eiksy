@@ -75,6 +75,10 @@ pub fn run_ssh_terminal(shell: SshShellHandle) -> io::Result<SshTerminalExit> {
         loop {
             match shell.events().try_recv() {
                 Ok(SshShellEvent::Started) => {}
+                Ok(SshShellEvent::OutputTruncated) => {
+                    stdout.write_all(b"\r\n[SSH output truncated while detached or busy]\r\n")?;
+                    stdout.flush()?;
+                }
                 Ok(SshShellEvent::Output(bytes)) => {
                     stdout.write_all(&bytes)?;
                     stdout.flush()?;

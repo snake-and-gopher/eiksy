@@ -153,6 +153,25 @@ impl Drop for SshShellHandle {
     }
 }
 
+fn send_lifecycle_event(
+    events: &SyncSender<SshShellEvent>,
+    mut event: SshShellEvent,
+    shutdown: &AtomicBool,
+) {
+    loop {
+        match events.try_send(event) {
+            Ok(()) | Err(TrySendError::Disconnected(_)) => return,
+            Err(TrySendError::Full(returned)) => {
+                if shutdown.load(Ordering::Acquire) {
+                    return;
+                }
+                event = returned;
+                thread::sleep(Duration::from_millis(8));
+            }
+        }
+    }
+}
+
 fn run_shell(
     connection: AuthenticatedSshSession,
     size: TerminalSize,
@@ -164,7 +183,7 @@ fn run_shell(
     let mut channel = match session.channel_session() {
         Ok(channel) => channel,
         Err(_) => {
-            let _ = events.send(SshShellEvent::Failed(SshShellError::ChannelOpen));
+            send_lifecycle_event(&events, SshShellEvent::Failed(SshShellError::ChannelOpen), &shutdown);
             return;
         }
     };
@@ -176,18 +195,18 @@ fn run_shell(
         )
         .is_err()
     {
-        let _ = events.send(SshShellEvent::Failed(SshShellError::PtyRequest));
+        send_lifecycle_event(&events, SshShellEvent::Failed(SshShellError::PtyRequest), &shutdown);
         return;
     }
     if channel.shell().is_err() {
-        let _ = events.send(SshShellEvent::Failed(SshShellError::ShellStart));
+        send_lifecycle_event(&events, SshShellEvent::Failed(SshShellError::ShellStart), &shutdown);
         return;
     }
 
     // Non-blocking mode lets the worker poll input/resize/close commands without
     // tying cancellation latency to a remote terminal read.
     session.set_blocking(false);
-    let _ = events.send(SshShellEvent::Started);
+    send_lifecycle_event(&events, SshShellEvent::Started, &shutdown);
     let mut read_buffer = [0_u8; READ_BUFFER_SIZE];
     let mut pending_input = Vec::<u8>::new();
     let mut pending_resize = None;
@@ -215,7 +234,7 @@ fn run_shell(
                 Ok(()) => pending_resize = None,
                 Err(error) => {
                     if std::io::Error::from(error).kind() != ErrorKind::WouldBlock {
-                        let _ = events.send(SshShellEvent::Failed(SshShellError::Transport));
+                        send_lifecycle_event(&events, SshShellEvent::Failed(SshShellError::Transport), &shutdown);
                         closing = true;
                     }
                 }
@@ -285,7 +304,7 @@ fn run_shell(
     let _ = channel.send_eof();
     let _ = channel.close();
     let status = channel.exit_status().ok();
-    let _ = events.send(SshShellEvent::Exited { status });
+    send_lifecycle_event(&events, SshShellEvent::Exited { status }, &shutdown);
 }
 
 #[cfg(test)]

@@ -268,10 +268,10 @@ fn run_shell(
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {}
                 Err(_) => {
                     send_lifecycle_event(
-                        &events,
-                        SshShellEvent::Failed(SshShellError::Transport),
-                        &shutdown,
-                    );
+                    &events,
+                    SshShellEvent::Failed(SshShellError::Transport),
+                    &shutdown,
+                );
                     closing = true;
                     continue;
                 }

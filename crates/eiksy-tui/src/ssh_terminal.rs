@@ -104,10 +104,7 @@ fn run_attached_terminal(
         }
 
         loop {
-            match host
-                .try_recv_event(session_id)
-                .map_err(map_host_error)?
-            {
+            match host.try_recv_event(session_id).map_err(map_host_error)? {
                 Some(SshShellEvent::Started) => {}
                 Some(SshShellEvent::OutputTruncated) => {
                     stdout.write_all(b"\r\n[SSH output truncated while detached or busy]\r\n")?;

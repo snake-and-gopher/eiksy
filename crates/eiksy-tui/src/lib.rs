@@ -112,7 +112,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     Ok(())
                                 }
                                 Ok(ssh_terminal::SshTerminalExit::LocalDisconnect) => Ok(()),
-                                Err(error) => Err(Box::new(error) as Box<dyn Error>),
+                                Err(error) => {
+                                    if !runtime_host.session_ids().contains(&session_id.as_str()) {
+                                        runtime_sessions.mark_disconnected(
+                                            &session_id,
+                                            current_unix_timestamp()?,
+                                        )?;
+                                    }
+                                    Err(Box::new(error) as Box<dyn Error>)
+                                }
                             }
                         } else if let Some(profile) =
                             profiles.iter().find(|profile| profile.id == profile_id).cloned()
@@ -814,8 +822,6 @@ fn connect_and_open_shell(
             }
             Err(error.into())
         }
-    }
-    Ok(())
 }
 
 fn connect_and_open_sftp(

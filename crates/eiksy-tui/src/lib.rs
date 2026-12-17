@@ -100,7 +100,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         .get(&session_id)
                         .map(|session| (session.profile_id.clone(), session.state));
                     if let Some((profile_id, state)) = selected_state {
-                        let result = if protocol == RuntimeSessionProtocol::SshShell
+                        let result = if protocol == RuntimeSessionProtocol::Sftp
+                            && state == RuntimeSessionState::Connected
+                        {
+                            sftp_browser::run(&mut runtime_host, &session_id)
+                                .map_err(|error| Box::new(error) as Box<dyn Error>)
+                        } else if protocol == RuntimeSessionProtocol::SshShell
                             && state == RuntimeSessionState::Connected
                         {
                             match ssh_terminal::run_ssh_terminal(&mut runtime_host, &session_id) {
@@ -145,6 +150,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     &paths.data_dir,
                                     &known_hosts,
                                     &mut runtime_sessions,
+                                    &mut runtime_host,
                                     Some(session_id),
                                 ),
                             }
@@ -235,6 +241,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &paths.data_dir,
                     &known_hosts,
                     &mut runtime_sessions,
+                    &mut runtime_host,
                     None,
                 ) {
                     eprintln!("\nSFTP failed: {error}");
@@ -482,7 +489,8 @@ fn run_runtime_sessions(
                     session.protocol,
                     profile_exists
                         && (session.state == RuntimeSessionState::Disconnected
-                            || session.protocol == RuntimeSessionProtocol::SshShell),
+                            || session.protocol == RuntimeSessionProtocol::SshShell
+                            || session.protocol == RuntimeSessionProtocol::Sftp),
                 )
             })
             .collect();
@@ -834,6 +842,7 @@ fn connect_and_open_sftp(
     data_dir: &Path,
     known_hosts: &KnownHostsStore,
     runtime_sessions: &mut RuntimeSessionManager,
+    runtime_host: &mut RuntimeSessionHost,
     reconnect_id: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
     let mut storage = SecureStorageManager::new(data_dir, OsKeyring);
@@ -868,12 +877,14 @@ fn connect_and_open_sftp(
         runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
         return Err(error);
     }
+    if let Err(error) = runtime_host.start_sftp(runtime_id.clone(), connection) {
+        runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
+        return Err(io::Error::other(format!("cannot start SFTP runtime: {error}")).into());
+    }
     runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
-    println!("Connected to {}. Starting SFTP browser.", profile.name);
-    let browser_result = sftp_browser::run(connection);
-    runtime_sessions.mark_disconnected(&runtime_id, current_unix_timestamp()?)?;
-    browser_result?;
-    println!("SFTP session disconnected. Use 'r' to reconnect or close its runtime record.");
+    println!("Connected to {}. Press q to detach the SFTP browser; the session remains active.", profile.name);
+    sftp_browser::run(runtime_host, &runtime_id)?;
+    println!("SFTP view detached. Select this session in Runtime sessions to reattach.");
     Ok(())
 }
 

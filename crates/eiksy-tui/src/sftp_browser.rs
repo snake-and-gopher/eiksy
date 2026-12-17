@@ -1,7 +1,6 @@
 //! Ratatui adapter for the core-owned SFTP runtime.
 use std::{
-    fs,
-    io,
+    fs, io,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -64,7 +63,10 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                 .sftp_try_recv_event(session_id)
                 .map_err(map_host_error)?
             {
-                Some(RuntimeSftpEvent::Directory { path, entries: found }) => {
+                Some(RuntimeSftpEvent::Directory {
+                    path,
+                    entries: found,
+                }) => {
                     current_path = path;
                     entries = found;
                     sort_entries(&mut entries);
@@ -72,14 +74,21 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                     status = format!("{} item(s)", entries.len());
                 }
                 Some(RuntimeSftpEvent::Downloaded { remote, bytes }) => {
-                    status = format!("Received {} bytes from {remote}; saving locally…", bytes.len());
+                    status = format!(
+                        "Received {} bytes from {remote}; saving locally…",
+                        bytes.len()
+                    );
                     if let Some(local) = pending_download.take() {
                         if local.exists() {
-                            status = "Local destination already exists; download discarded".to_owned();
+                            status =
+                                "Local destination already exists; download discarded".to_owned();
                         } else {
                             match fs::write(&local, bytes) {
                                 Ok(()) => status = format!("Downloaded to {}", local.display()),
-                                Err(error) => status = format!("Download received but local write failed: {error}"),
+                                Err(error) => {
+                                    status =
+                                        format!("Download received but local write failed: {error}")
+                                }
                             }
                         }
                     } else {
@@ -138,8 +147,12 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
         if !event::poll(Duration::from_millis(60))? {
             continue;
         }
-        let Event::Key(key) = event::read()? else { continue };
-        if key.kind != KeyEventKind::Press { continue; }
+        let Event::Key(key) = event::read()? else {
+            continue;
+        };
+        if key.kind != KeyEventKind::Press {
+            continue;
+        }
         if pending_download.is_some() {
             if matches!(key.code, KeyCode::Char('q') | KeyCode::Esc) {
                 status = "Wait for the active download to finish before detaching".to_owned();
@@ -164,7 +177,9 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                     }
                     match mode {
                         InputMode::Download => {
-                            let Some(entry) = entries.get(selected) else { continue };
+                            let Some(entry) = entries.get(selected) else {
+                                continue;
+                            };
                             if entry.is_directory {
                                 status = "Select a file to download".to_owned();
                                 continue;
@@ -185,7 +200,8 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                         }
                         InputMode::Upload => {
                             let local = PathBuf::from(value);
-                            let Some(name) = local.file_name().and_then(|name| name.to_str()) else {
+                            let Some(name) = local.file_name().and_then(|name| name.to_str())
+                            else {
                                 status = "Local path must include a valid file name".to_owned();
                                 continue;
                             };
@@ -215,7 +231,9 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                         }
                     }
                 }
-                KeyCode::Backspace => { input.pop(); }
+                KeyCode::Backspace => {
+                    input.pop();
+                }
                 KeyCode::Char(character) => input.push(character),
                 _ => {}
             }
@@ -226,14 +244,17 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
             KeyCode::Char('q') | KeyCode::Esc if pending_download.is_none() => break,
             KeyCode::Char('q') | KeyCode::Esc => {
                 status = "Wait for the active download to finish before detaching".to_owned();
-            },
+            }
             KeyCode::Up => selected = selected.saturating_sub(1),
-            KeyCode::Down if !entries.is_empty() => selected = (selected + 1).min(entries.len() - 1),
+            KeyCode::Down if !entries.is_empty() => {
+                selected = (selected + 1).min(entries.len() - 1)
+            }
             KeyCode::Enter => {
                 if let Some(entry) = entries.get(selected) {
                     if entry.is_directory {
                         let path = join_remote(&current_path, &entry.name);
-                        host.sftp_list_directory(session_id, path).map_err(map_host_error)?;
+                        host.sftp_list_directory(session_id, path)
+                            .map_err(map_host_error)?;
                         status = "Loading directory…".to_owned();
                     }
                 }
@@ -241,16 +262,21 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
             KeyCode::Backspace => {
                 let parent = remote_parent(&current_path);
                 if parent != current_path {
-                    host.sftp_list_directory(session_id, parent).map_err(map_host_error)?;
+                    host.sftp_list_directory(session_id, parent)
+                        .map_err(map_host_error)?;
                     status = "Loading parent directory…".to_owned();
                 }
             }
             KeyCode::Char('r') => {
-                host.sftp_list_directory(session_id, current_path.clone()).map_err(map_host_error)?;
+                host.sftp_list_directory(session_id, current_path.clone())
+                    .map_err(map_host_error)?;
                 status = "Refreshing…".to_owned();
             }
             KeyCode::Char('d') => {
-                if entries.get(selected).is_some_and(|entry| !entry.is_directory) {
+                if entries
+                    .get(selected)
+                    .is_some_and(|entry| !entry.is_directory)
+                {
                     input_mode = Some(InputMode::Download);
                     input = format!("./{}", entries[selected].name);
                     status = "Choose a new local destination path".to_owned();
@@ -272,7 +298,9 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
 
 fn sort_entries(entries: &mut [SftpDirectoryEntry]) {
     entries.sort_by(|left, right| {
-        right.is_directory.cmp(&left.is_directory)
+        right
+            .is_directory
+            .cmp(&left.is_directory)
             .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
     });
 }
@@ -282,11 +310,17 @@ fn map_host_error(error: RuntimeHostError) -> io::Error {
 }
 
 fn join_remote(parent: &str, name: &str) -> String {
-    if parent == "/" { format!("/{name}") } else { format!("{}/{}", parent.trim_end_matches('/'), name) }
+    if parent == "/" {
+        format!("/{name}")
+    } else {
+        format!("{}/{}", parent.trim_end_matches('/'), name)
+    }
 }
 
 fn remote_parent(path: &str) -> String {
-    if path == "/" { return "/".to_owned(); }
+    if path == "/" {
+        return "/".to_owned();
+    }
     let trimmed = path.trim_end_matches('/');
     match trimmed.rfind('/') {
         Some(0) | None => "/".to_owned(),
@@ -309,7 +343,10 @@ mod tests {
 
     #[test]
     fn upload_uses_only_the_local_file_name_for_remote_destination() {
-        let name = Path::new("/tmp/report.txt").file_name().and_then(|value| value.to_str()).unwrap();
+        let name = Path::new("/tmp/report.txt")
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap();
         assert_eq!(join_remote("/home/user", name), "/home/user/report.txt");
     }
 }

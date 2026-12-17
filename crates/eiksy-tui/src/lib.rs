@@ -4,6 +4,7 @@ pub mod sftp_browser;
 pub mod ssh_terminal;
 
 use std::{
+    collections::BTreeMap,
     env,
     error::Error,
     fs,
@@ -83,9 +84,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let known_hosts = KnownHostsStore::new(paths.data_dir.join("known_hosts"));
     let mut runtime_sessions = RuntimeSessionManager::new();
     let mut runtime_host = RuntimeSessionHost::new();
+    let mut sftp_view_states = BTreeMap::<String, sftp_browser::SftpBrowserState>::new();
     let mut open_runtime_sessions = false;
 
     loop {
+        sftp_view_states.retain(|id, _| runtime_sessions.get(id).is_some());
         let action = if open_runtime_sessions {
             open_runtime_sessions = false;
             MenuAction::ShowRuntimeSessions
@@ -110,7 +113,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let result = if protocol == RuntimeSessionProtocol::Sftp
                             && state == RuntimeSessionState::Connected
                         {
-                            match sftp_browser::run(&mut runtime_host, &session_id) {
+                            let view_state = sftp_view_states.entry(session_id.clone()).or_default();
+                            match sftp_browser::run(&mut runtime_host, &session_id, view_state) {
                                 Ok(sftp_browser::SftpBrowserExit::Detached) => Ok(()),
                                 Ok(sftp_browser::SftpBrowserExit::SwitchRequested) => {
                                     open_runtime_sessions = true;

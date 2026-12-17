@@ -34,13 +34,19 @@ impl std::fmt::Display for RuntimeHostError {
 }
 impl std::error::Error for RuntimeHostError {}
 impl From<SshShellError> for RuntimeHostError {
-    fn from(error: SshShellError) -> Self { Self::Shell(error) }
+    fn from(error: SshShellError) -> Self {
+        Self::Shell(error)
+    }
 }
 impl From<RuntimeSftpError> for RuntimeHostError {
-    fn from(error: RuntimeSftpError) -> Self { Self::Sftp(error) }
+    fn from(error: RuntimeSftpError) -> Self {
+        Self::Sftp(error)
+    }
 }
 
-struct RuntimeShell { handle: SshShellHandle }
+struct RuntimeShell {
+    handle: SshShellHandle,
+}
 
 /// Owns live SSH resources independently of UI view lifetimes.
 #[derive(Default)]
@@ -50,7 +56,9 @@ pub struct RuntimeSessionHost {
     attachments: AttachmentRegistry,
 }
 impl RuntimeSessionHost {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     pub fn start_shell(
         &mut self,
@@ -87,19 +95,27 @@ impl RuntimeSessionHost {
     }
 
     pub fn attach(&mut self, id: &str) -> Result<(), RuntimeHostError> {
-        if !self.shells.contains_key(id) { return Err(RuntimeHostError::SessionNotFound); }
+        if !self.shells.contains_key(id) {
+            return Err(RuntimeHostError::SessionNotFound);
+        }
         self.attachments.attach(id)
     }
     pub fn detach(&mut self, id: &str) -> Result<(), RuntimeHostError> {
-        if !self.shells.contains_key(id) { return Err(RuntimeHostError::SessionNotFound); }
+        if !self.shells.contains_key(id) {
+            return Err(RuntimeHostError::SessionNotFound);
+        }
         self.attachments.detach(id)
     }
     pub fn attach_sftp(&mut self, id: &str) -> Result<(), RuntimeHostError> {
-        if !self.sftp.contains_key(id) { return Err(RuntimeHostError::SessionNotFound); }
+        if !self.sftp.contains_key(id) {
+            return Err(RuntimeHostError::SessionNotFound);
+        }
         self.attachments.attach(id)
     }
     pub fn detach_sftp(&mut self, id: &str) -> Result<(), RuntimeHostError> {
-        if !self.sftp.contains_key(id) { return Err(RuntimeHostError::SessionNotFound); }
+        if !self.sftp.contains_key(id) {
+            return Err(RuntimeHostError::SessionNotFound);
+        }
         self.attachments.detach(id)
     }
 
@@ -112,43 +128,67 @@ impl RuntimeSessionHost {
 
     pub fn send_input(&self, id: &str, bytes: &[u8]) -> Result<(), RuntimeHostError> {
         let shell = self.shells.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
-        if !self.attachments.contains(id) { return Err(RuntimeHostError::NotAttached); }
+        if !self.attachments.contains(id) {
+            return Err(RuntimeHostError::NotAttached);
+        }
         shell.handle.send_input(bytes)?;
         Ok(())
     }
     pub fn resize(&self, id: &str, size: TerminalSize) -> Result<(), RuntimeHostError> {
         let shell = self.shells.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
-        if !self.attachments.contains(id) { return Err(RuntimeHostError::NotAttached); }
+        if !self.attachments.contains(id) {
+            return Err(RuntimeHostError::NotAttached);
+        }
         shell.handle.resize(size)?;
         Ok(())
     }
     pub fn try_recv_event(&self, id: &str) -> Result<Option<SshShellEvent>, RuntimeHostError> {
         let shell = self.shells.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
-        if !self.attachments.contains(id) { return Err(RuntimeHostError::NotAttached); }
+        if !self.attachments.contains(id) {
+            return Err(RuntimeHostError::NotAttached);
+        }
         match shell.handle.events().try_recv() {
             Ok(event) => Ok(Some(event)),
             Err(TryRecvError::Empty | TryRecvError::Disconnected) => Ok(None),
         }
     }
 
-    pub fn sftp_list_directory(&self, id: &str, path: impl Into<String>) -> Result<(), RuntimeHostError> {
+    pub fn sftp_list_directory(
+        &self,
+        id: &str,
+        path: impl Into<String>,
+    ) -> Result<(), RuntimeHostError> {
         self.require_sftp_attached(id)?.list_directory(path)?;
         Ok(())
     }
-    pub fn sftp_download(&self, id: &str, remote: impl Into<String>) -> Result<(), RuntimeHostError> {
+    pub fn sftp_download(
+        &self,
+        id: &str,
+        remote: impl Into<String>,
+    ) -> Result<(), RuntimeHostError> {
         self.require_sftp_attached(id)?.download(remote)?;
         Ok(())
     }
-    pub fn sftp_upload(&self, id: &str, remote: impl Into<String>, bytes: Vec<u8>) -> Result<(), RuntimeHostError> {
+    pub fn sftp_upload(
+        &self,
+        id: &str,
+        remote: impl Into<String>,
+        bytes: Vec<u8>,
+    ) -> Result<(), RuntimeHostError> {
         self.require_sftp_attached(id)?.upload(remote, bytes)?;
         Ok(())
     }
-    pub fn sftp_try_recv_event(&self, id: &str) -> Result<Option<RuntimeSftpEvent>, RuntimeHostError> {
+    pub fn sftp_try_recv_event(
+        &self,
+        id: &str,
+    ) -> Result<Option<RuntimeSftpEvent>, RuntimeHostError> {
         Ok(self.require_sftp_attached(id)?.try_recv_event()?)
     }
     fn require_sftp_attached(&self, id: &str) -> Result<&RuntimeSftpWorker, RuntimeHostError> {
         let worker = self.sftp.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
-        if !self.attachments.contains(id) { return Err(RuntimeHostError::NotAttached); }
+        if !self.attachments.contains(id) {
+            return Err(RuntimeHostError::NotAttached);
+        }
         Ok(worker)
     }
 
@@ -167,9 +207,15 @@ impl RuntimeSessionHost {
     }
 
     pub fn session_ids(&self) -> Vec<&str> {
-        self.shells.keys().chain(self.sftp.keys()).map(String::as_str).collect()
+        self.shells
+            .keys()
+            .chain(self.sftp.keys())
+            .map(String::as_str)
+            .collect()
     }
-    pub fn is_empty(&self) -> bool { self.shells.is_empty() && self.sftp.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.shells.is_empty() && self.sftp.is_empty()
+    }
 }
 
 fn validate_session_id(id: &str) -> Result<(), RuntimeHostError> {
@@ -180,47 +226,76 @@ fn validate_session_id(id: &str) -> Result<(), RuntimeHostError> {
 }
 
 #[derive(Debug, Default)]
-struct AttachmentRegistry { attached: BTreeSet<String> }
+struct AttachmentRegistry {
+    attached: BTreeSet<String>,
+}
 impl AttachmentRegistry {
     fn attach(&mut self, id: &str) -> Result<(), RuntimeHostError> {
-        if !self.attached.insert(id.to_owned()) { return Err(RuntimeHostError::AlreadyAttached); }
+        if !self.attached.insert(id.to_owned()) {
+            return Err(RuntimeHostError::AlreadyAttached);
+        }
         Ok(())
     }
     fn detach(&mut self, id: &str) -> Result<(), RuntimeHostError> {
-        if !self.attached.remove(id) { return Err(RuntimeHostError::NotAttached); }
+        if !self.attached.remove(id) {
+            return Err(RuntimeHostError::NotAttached);
+        }
         Ok(())
     }
-    fn contains(&self, id: &str) -> bool { self.attached.contains(id) }
-    fn remove_if_attached(&mut self, id: &str) { self.attached.remove(id); }
+    fn contains(&self, id: &str) -> bool {
+        self.attached.contains(id)
+    }
+    fn remove_if_attached(&mut self, id: &str) {
+        self.attached.remove(id);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn attachment_is_exclusive_and_detach_allows_reattach() {
         let mut registry = AttachmentRegistry::default();
         registry.attach("session-1").unwrap();
-        assert_eq!(registry.attach("session-1"), Err(RuntimeHostError::AlreadyAttached));
+        assert_eq!(
+            registry.attach("session-1"),
+            Err(RuntimeHostError::AlreadyAttached)
+        );
         registry.detach("session-1").unwrap();
         registry.attach("session-1").unwrap();
     }
+
     #[test]
     fn detach_requires_an_attached_view() {
         let mut registry = AttachmentRegistry::default();
-        assert_eq!(registry.detach("session-1"), Err(RuntimeHostError::NotAttached));
+        assert_eq!(
+            registry.detach("session-1"),
+            Err(RuntimeHostError::NotAttached)
+        );
     }
+
     #[test]
     fn session_ids_are_bounded_and_non_empty() {
-        assert_eq!(validate_session_id(""), Err(RuntimeHostError::InvalidSessionId));
-        assert_eq!(validate_session_id(&"x".repeat(MAX_RUNTIME_SESSION_ID_BYTES + 1)), Err(RuntimeHostError::InvalidSessionId));
+        assert_eq!(
+            validate_session_id(""),
+            Err(RuntimeHostError::InvalidSessionId)
+        );
+        assert_eq!(
+            validate_session_id(&"x".repeat(MAX_RUNTIME_SESSION_ID_BYTES + 1)),
+            Err(RuntimeHostError::InvalidSessionId)
+        );
         assert!(validate_session_id("session-1").is_ok());
     }
+
     #[test]
     fn attachment_registry_is_shared_by_shell_and_sftp_views() {
         let mut registry = AttachmentRegistry::default();
         registry.attach("sftp-1").unwrap();
-        assert_eq!(registry.attach("sftp-1"), Err(RuntimeHostError::AlreadyAttached));
+        assert_eq!(
+            registry.attach("sftp-1"),
+            Err(RuntimeHostError::AlreadyAttached)
+        );
         registry.detach("sftp-1").unwrap();
         registry.attach("sftp-1").unwrap();
     }

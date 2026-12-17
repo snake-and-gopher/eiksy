@@ -113,7 +113,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let result = if protocol == RuntimeSessionProtocol::Sftp
                             && state == RuntimeSessionState::Connected
                         {
-                            let view_state = sftp_view_states.entry(session_id.clone()).or_default();
+                            let view_state =
+                                sftp_view_states.entry(session_id.clone()).or_default();
                             match sftp_browser::run(&mut runtime_host, &session_id, view_state) {
                                 Ok(sftp_browser::SftpBrowserExit::Detached) => Ok(()),
                                 Ok(sftp_browser::SftpBrowserExit::SwitchRequested) => {
@@ -137,7 +138,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 Ok(ssh_terminal::SshTerminalExit::SwitchRequested) => {
                                     open_runtime_sessions = true;
                                     Ok(())
-                                },
+                                }
                                 Err(error) => {
                                     if !runtime_host.session_ids().contains(&session_id.as_str()) {
                                         runtime_sessions.mark_disconnected(

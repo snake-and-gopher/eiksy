@@ -173,6 +173,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     &known_hosts,
                                     &mut runtime_sessions,
                                     &mut runtime_host,
+                                    &mut sftp_view_states,
                                     &mut open_runtime_sessions,
                                     Some(session_id),
                                 ),
@@ -266,6 +267,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &known_hosts,
                     &mut runtime_sessions,
                     &mut runtime_host,
+                    &mut sftp_view_states,
                     &mut open_runtime_sessions,
                     None,
                 ) {
@@ -873,6 +875,7 @@ fn connect_and_open_sftp(
     known_hosts: &KnownHostsStore,
     runtime_sessions: &mut RuntimeSessionManager,
     runtime_host: &mut RuntimeSessionHost,
+    sftp_view_states: &mut BTreeMap<String, sftp_browser::SftpBrowserState>,
     open_runtime_sessions: &mut bool,
     reconnect_id: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
@@ -917,7 +920,8 @@ fn connect_and_open_sftp(
         "Connected to {}. Press Ctrl+Shift+S to switch sessions or q to detach.",
         profile.name
     );
-    match sftp_browser::run(runtime_host, &runtime_id)? {
+    let view_state = sftp_view_states.entry(runtime_id.clone()).or_default();
+    match sftp_browser::run(runtime_host, &runtime_id, view_state)? {
         sftp_browser::SftpBrowserExit::Detached => {
             println!("SFTP view detached. Select this session in Runtime sessions to reattach.");
         }

@@ -20,7 +20,6 @@ use ratatui::{
 
 const MAX_UPLOAD_BYTES: u64 = 16 * 1024 * 1024;
 
-#[derive(Clone, Copy)]
 /// Result of leaving the attached SFTP browser.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SftpBrowserExit {

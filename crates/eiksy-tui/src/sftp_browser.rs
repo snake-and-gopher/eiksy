@@ -92,7 +92,10 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                             }
                         }
                     } else {
-                        status = format!("Downloaded {} bytes from {remote}, but no local destination was recorded", bytes.len());
+                        status = format!(
+                            "Downloaded {} bytes from {remote}, but no local destination was recorded",
+                            bytes.len()
+                        );
                     }
                 }
                 Some(RuntimeSftpEvent::Uploaded { remote }) => {
@@ -128,13 +131,19 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                 })
                 .collect();
             let list = List::new(items)
-                .block(Block::default().title(format!(" SFTP · {} ", current_path)).borders(Borders::ALL))
+                .block(
+                    Block::default()
+                        .title(format!(" SFTP · {} ", current_path))
+                        .borders(Borders::ALL),
+                )
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
             let help = if input_mode.is_some() {
                 Paragraph::new(format!("Path: {input}  · Enter confirm · Esc cancel"))
             } else {
-                Paragraph::new("↑/↓ select · Enter open · Backspace parent · d download · u upload · r refresh · q detach")
+                Paragraph::new(
+                    "↑/↓ select · Enter open · Backspace parent · d download · u upload · r refresh · q detach",
+                )
             }
             .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);
@@ -294,7 +303,6 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
     }
     Ok(())
 }
-
 
 fn sort_entries(entries: &mut [SftpDirectoryEntry]) {
     entries.sort_by(|left, right| {

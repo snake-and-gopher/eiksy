@@ -882,7 +882,10 @@ fn connect_and_open_sftp(
         return Err(io::Error::other(format!("cannot start SFTP runtime: {error}")).into());
     }
     runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
-    println!("Connected to {}. Press q to detach the SFTP browser; the session remains active.", profile.name);
+    println!(
+        "Connected to {}. Press q to detach the SFTP browser; the session remains active.",
+        profile.name
+    );
     sftp_browser::run(runtime_host, &runtime_id)?;
     println!("SFTP view detached. Select this session in Runtime sessions to reattach.");
     Ok(())

@@ -35,15 +35,29 @@ impl std::error::Error for RuntimeSftpError {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimeSftpEvent {
-    Directory { path: String, entries: Vec<SftpDirectoryEntry> },
-    Downloaded { remote: String, bytes: Vec<u8> },
-    Uploaded { remote: String },
-    Failed { operation: &'static str, message: String },
+    Directory {
+        path: String,
+        entries: Vec<SftpDirectoryEntry>,
+    },
+    Downloaded {
+        remote: String,
+        bytes: Vec<u8>,
+    },
+    Uploaded {
+        remote: String,
+    },
+    Failed {
+        operation: &'static str,
+        message: String,
+    },
 }
 enum Command {
     List(String),
     Download(String),
-    Upload { remote: String, bytes: Vec<u8> },
+    Upload {
+        remote: String,
+        bytes: Vec<u8>,
+    },
 }
 
 /// Owns one SFTP worker. Request and response queues are bounded.
@@ -51,6 +65,7 @@ pub struct RuntimeSftpWorker {
     commands: Option<SyncSender<Command>>,
     events: Receiver<RuntimeSftpEvent>,
     worker: Option<JoinHandle<()>>,
+    response_overflowed: Arc<AtomicBool>,
 }
 
 impl RuntimeSftpWorker {
@@ -88,13 +103,15 @@ impl RuntimeSftpWorker {
                                 message: error.to_string(),
                             },
                         },
-                        Command::Upload { remote, bytes } => match client.write_file(&remote, &bytes) {
-                            Ok(()) => RuntimeSftpEvent::Uploaded { remote },
-                            Err(error) => RuntimeSftpEvent::Failed {
-                                operation: "upload",
-                                message: error.to_string(),
-                            },
-                        },
+                        Command::Upload { remote, bytes } => {
+                            match client.write_file(&remote, &bytes) {
+                                Ok(()) => RuntimeSftpEvent::Uploaded { remote },
+                                Err(error) => RuntimeSftpEvent::Failed {
+                                    operation: "upload",
+                                    message: error.to_string(),
+                                },
+                            }
+                        }
                     };
                     // Never block a worker because its view is detached or slow.
                     if event_tx.try_send(event).is_err() {
@@ -117,13 +134,27 @@ impl RuntimeSftpWorker {
     pub fn download(&self, remote: impl Into<String>) -> Result<(), RuntimeSftpError> {
         self.send(Command::Download(remote.into()))
     }
-    pub fn upload(&self, remote: impl Into<String>, bytes: Vec<u8>) -> Result<(), RuntimeSftpError> {
+    pub fn upload(
+        &self,
+        remote: impl Into<String>,
+        bytes: Vec<u8>,
+    ) -> Result<(), RuntimeSftpError> {
         if bytes.len() > MAX_FILE_BYTES {
             return Err(RuntimeSftpError::FileTooLarge);
         }
-        self.send(Command::Upload { remote: remote.into(), bytes })
+        self.send(Command::Upload {
+            remote: remote.into(),
+            bytes,
+        })
     }
     pub fn try_recv_event(&self) -> Result<Option<RuntimeSftpEvent>, RuntimeSftpError> {
+        if self.response_overflowed.swap(false, Ordering::AcqRel) {
+            return Ok(Some(RuntimeSftpEvent::Failed {
+                operation: "response queue",
+                message: "SFTP responses were dropped because the view was too slow; refresh the directory"
+                    .to_owned(),
+            }));
+        }
         match self.events.try_recv() {
             Ok(event) => Ok(Some(event)),
             Err(TryRecvError::Empty) => Ok(None),
@@ -131,7 +162,12 @@ impl RuntimeSftpWorker {
         }
     }
     fn send(&self, command: Command) -> Result<(), RuntimeSftpError> {
-        match self.commands.as_ref().ok_or(RuntimeSftpError::WorkerStopped)?.try_send(command) {
+        match self
+            .commands
+            .as_ref()
+            .ok_or(RuntimeSftpError::WorkerStopped)?
+            .try_send(command)
+        {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(_)) => Err(RuntimeSftpError::QueueFull),
             Err(TrySendError::Disconnected(_)) => Err(RuntimeSftpError::WorkerStopped),
@@ -156,14 +192,25 @@ impl Drop for RuntimeSftpWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn transfer_limit_is_sixteen_mib() {
         assert_eq!(MAX_FILE_BYTES, 16 * 1024 * 1024);
-        assert_eq!(RuntimeSftpError::FileTooLarge.to_string(), "file exceeds the 16 MiB transfer limit");
+        assert_eq!(
+            RuntimeSftpError::FileTooLarge.to_string(),
+            "file exceeds the 16 MiB transfer limit"
+        );
     }
+
     #[test]
     fn queue_and_worker_errors_have_stable_messages() {
-        assert_eq!(RuntimeSftpError::QueueFull.to_string(), "SFTP request queue is full");
-        assert_eq!(RuntimeSftpError::WorkerStopped.to_string(), "SFTP worker has stopped");
+        assert_eq!(
+            RuntimeSftpError::QueueFull.to_string(),
+            "SFTP request queue is full"
+        );
+        assert_eq!(
+            RuntimeSftpError::WorkerStopped.to_string(),
+            "SFTP worker has stopped"
+        );
     }
 }

@@ -169,6 +169,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     &known_hosts,
                                     &mut runtime_sessions,
                                     &mut runtime_host,
+                                    &mut open_runtime_sessions,
                                     Some(session_id),
                                 ),
                             }
@@ -261,6 +262,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &known_hosts,
                     &mut runtime_sessions,
                     &mut runtime_host,
+                    &mut open_runtime_sessions,
                     None,
                 ) {
                     eprintln!("\nSFTP failed: {error}");
@@ -832,7 +834,7 @@ fn connect_and_open_shell(
     }
     runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
     println!(
-        "Connected to {}. Press Ctrl+Shift+Q to detach and return to Eiksy.",
+        "Connected to {}. Press Ctrl+Shift+S to switch sessions or Ctrl+Shift+Q to detach.",
         profile.name
     );
     let terminal_result = ssh_terminal::run_ssh_terminal(runtime_host, &runtime_id);
@@ -867,6 +869,7 @@ fn connect_and_open_sftp(
     known_hosts: &KnownHostsStore,
     runtime_sessions: &mut RuntimeSessionManager,
     runtime_host: &mut RuntimeSessionHost,
+    open_runtime_sessions: &mut bool,
     reconnect_id: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
     let mut storage = SecureStorageManager::new(data_dir, OsKeyring);
@@ -907,7 +910,7 @@ fn connect_and_open_sftp(
     }
     runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
     println!(
-        "Connected to {}. Press q to detach the SFTP browser; the session remains active.",
+        "Connected to {}. Press Ctrl+Shift+S to switch sessions or q to detach.",
         profile.name
     );
     match sftp_browser::run(runtime_host, &runtime_id)? {

@@ -72,9 +72,7 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                     status = format!("{} item(s)", entries.len());
                 }
                 Some(RuntimeSftpEvent::Downloaded { remote, bytes }) => {
-                    status = format!("Downloaded {} bytes from {remote}; choose a local path with d only before starting transfer.", bytes.len());
-                    // The transfer request carries no local path by design. The
-                    // browser stores it in pending_download until this event.
+                    status = format!("Received {} bytes from {remote}; saving locally…", bytes.len());
                     if let Some(local) = pending_download.take() {
                         if local.exists() {
                             status = "Local destination already exists; download discarded".to_owned();
@@ -94,6 +92,9 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                         .map_err(map_host_error)?;
                 }
                 Some(RuntimeSftpEvent::Failed { operation, message }) => {
+                    if operation == "download" || operation == "response queue" {
+                        pending_download = None;
+                    }
                     status = format!("{operation} failed: {message}");
                 }
                 None => break,
@@ -216,7 +217,10 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
         }
 
         match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => break,
+            KeyCode::Char('q') | KeyCode::Esc if pending_download.is_none() => break,
+            KeyCode::Char('q') | KeyCode::Esc => {
+                status = "Wait for the active download to finish before detaching".to_owned();
+            },
             KeyCode::Up => selected = selected.saturating_sub(1),
             KeyCode::Down if !entries.is_empty() => selected = (selected + 1).min(entries.len() - 1),
             KeyCode::Enter => {

@@ -1,9 +1,5 @@
 //! Ratatui adapter for the core-owned SFTP runtime.
-use std::{
-    fs, io,
-    path::PathBuf,
-    time::Duration,
-};
+use std::{fs, io, path::PathBuf, time::Duration};
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use eiksy_core::{

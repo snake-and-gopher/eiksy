@@ -1,7 +1,7 @@
 //! Ratatui adapter for the core-owned SFTP runtime.
 use std::{
     fs, io,
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::Duration,
 };
 
@@ -143,9 +143,9 @@ fn run_attached(
             }
         }
 
-        let mut state = ListState::default();
+        let mut list_state = ListState::default();
         if !entries.is_empty() {
-            state.select(Some(selected.min(entries.len() - 1)));
+            list_state.select(Some(selected.min(entries.len() - 1)));
         }
         terminal.draw(|frame| {
             let areas = Layout::default()
@@ -167,7 +167,7 @@ fn run_attached(
                         .borders(Borders::ALL),
                 )
                 .highlight_symbol("▶ ");
-            frame.render_stateful_widget(list, areas[0], &mut state);
+            frame.render_stateful_widget(list, areas[0], &mut list_state);
             let help = if input_mode.is_some() {
                 Paragraph::new(format!("Path: {input}  · Enter confirm · Esc cancel"))
             } else {
@@ -383,6 +383,7 @@ fn remote_parent(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn remote_paths_join_and_navigate_without_duplicate_slashes() {

@@ -138,7 +138,10 @@ impl RuntimeSessionHost {
         Ok(())
     }
     pub fn resize(&self, id: &str, size: TerminalSize) -> Result<(), RuntimeHostError> {
-        let shell = self.shells.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
+        let shell = self
+            .shells
+            .get(id)
+            .ok_or(RuntimeHostError::SessionNotFound)?;
         if !self.attachments.contains(id) {
             return Err(RuntimeHostError::NotAttached);
         }
@@ -146,7 +149,10 @@ impl RuntimeSessionHost {
         Ok(())
     }
     pub fn try_recv_event(&self, id: &str) -> Result<Option<SshShellEvent>, RuntimeHostError> {
-        let shell = self.shells.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
+        let shell = self
+            .shells
+            .get(id)
+            .ok_or(RuntimeHostError::SessionNotFound)?;
         if !self.attachments.contains(id) {
             return Err(RuntimeHostError::NotAttached);
         }

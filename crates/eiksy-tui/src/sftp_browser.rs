@@ -20,6 +20,22 @@ use ratatui::{
 
 const MAX_UPLOAD_BYTES: u64 = 16 * 1024 * 1024;
 
+/// View-local state retained while an SFTP session is detached.
+#[derive(Clone, Debug)]
+pub struct SftpBrowserState {
+    current_path: String,
+    selected: usize,
+}
+
+impl Default for SftpBrowserState {
+    fn default() -> Self {
+        Self {
+            current_path: "/".to_owned(),
+            selected: 0,
+        }
+    }
+}
+
 /// Result of leaving the attached SFTP browser.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SftpBrowserExit {
@@ -37,9 +53,10 @@ enum InputMode {
 pub fn run(
     host: &mut RuntimeSessionHost,
     session_id: &str,
+    state: &mut SftpBrowserState,
 ) -> io::Result<SftpBrowserExit> {
     host.attach_sftp(session_id).map_err(map_host_error)?;
-    let result = run_attached(host, session_id);
+    let result = run_attached(host, session_id, state);
     match result {
         Ok(exit) => {
             host.detach_sftp(session_id).map_err(map_host_error)?;
@@ -55,12 +72,13 @@ pub fn run(
 fn run_attached(
     host: &mut RuntimeSessionHost,
     session_id: &str,
+    state: &mut SftpBrowserState,
 ) -> io::Result<SftpBrowserExit> {
     let _session = super::TerminalSession::enter()?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-    let mut current_path = "/".to_owned();
+    let mut current_path = state.current_path.clone();
     let mut entries: Vec<SftpDirectoryEntry> = Vec::new();
-    let mut selected = 0usize;
+    let mut selected = state.selected;
     let mut status = "Loading remote directory…".to_owned();
     let mut input_mode: Option<InputMode> = None;
     let mut input = String::new();
@@ -186,6 +204,8 @@ fn run_attached(
                 .modifiers
                 .contains(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
         {
+            state.current_path = current_path.clone();
+            state.selected = selected;
             return Ok(SftpBrowserExit::SwitchRequested);
         }
 
@@ -323,6 +343,8 @@ fn run_attached(
             _ => {}
         }
     }
+    state.current_path = current_path;
+    state.selected = selected;
     Ok(SftpBrowserExit::Detached)
 }
 

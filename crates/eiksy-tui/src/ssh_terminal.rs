@@ -48,6 +48,10 @@ pub fn run_ssh_terminal(
             host.detach(session_id).map_err(map_host_error)?;
             Ok(SshTerminalExit::LocalDisconnect)
         }
+        Ok(SshTerminalExit::SwitchRequested) => {
+            host.detach(session_id).map_err(map_host_error)?;
+            Ok(SshTerminalExit::SwitchRequested)
+        }
         Ok(SshTerminalExit::RemoteClosed) => {
             host.close_session(session_id).map_err(map_host_error)?;
             Ok(SshTerminalExit::RemoteClosed)

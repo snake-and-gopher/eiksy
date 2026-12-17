@@ -1,17 +1,15 @@
-//! Interactive SFTP browser. All network and local file I/O runs on a worker
-//! thread; the Ratatui event loop remains responsive.
+//! Ratatui adapter for the core-owned SFTP runtime.
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::mpsc,
-    thread,
     time::Duration,
 };
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use eiksy_core::{
-    sftp::{SftpClient, SftpDirectoryEntry},
-    ssh_transport::AuthenticatedSshSession,
+    runtime_host::{RuntimeHostError, RuntimeSessionHost},
+    runtime_sftp::RuntimeSftpEvent,
+    sftp::SftpDirectoryEntry,
 };
 use ratatui::{
     backend::CrosstermBackend,
@@ -22,131 +20,96 @@ use ratatui::{
 
 const MAX_UPLOAD_BYTES: u64 = 16 * 1024 * 1024;
 
-enum WorkerCommand {
-    List(String),
-    Download { remote: String, local: PathBuf },
-    Upload { local: PathBuf, remote: String },
-}
-
-enum WorkerEvent {
-    Directory {
-        path: String,
-        entries: Vec<SftpDirectoryEntry>,
-    },
-    Finished(String),
-    Failed(String),
-}
-
 #[derive(Clone, Copy)]
 enum InputMode {
     Download,
     Upload,
 }
 
-/// Run the remote file browser on an authenticated SSH session.
-pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
-    let (command_tx, command_rx) = mpsc::channel();
-    let (event_tx, event_rx) = mpsc::channel();
-    thread::Builder::new()
-        .name("eiksy-sftp-worker".to_owned())
-        .spawn(move || {
-            let client = match SftpClient::open(&connection) {
-                Ok(client) => client,
-                Err(error) => {
-                    let _ = event_tx.send(WorkerEvent::Failed(error.to_string()));
-                    return;
-                }
-            };
-            let mut current_path = "/".to_owned();
-            send_directory(&client, &event_tx, &current_path);
-            while let Ok(command) = command_rx.recv() {
-                match command {
-                    WorkerCommand::List(path) => {
-                        current_path = path;
-                        send_directory(&client, &event_tx, &current_path);
-                    }
-                    WorkerCommand::Download { remote, local } => {
-                        let result = client
-                            .read_file(&remote)
-                            .map_err(|error| error.to_string())
-                            .and_then(|bytes| {
-                                if local.exists() {
-                                    return Err("local destination already exists".to_owned());
-                                }
-                                fs::write(&local, bytes)
-                                    .map_err(|_| "could not write local file".to_owned())
-                            });
-                        match result {
-                            Ok(()) => {
-                                let _ = event_tx
-                                    .send(WorkerEvent::Finished(format!("Downloaded {}", remote)));
-                            }
-                            Err(error) => {
-                                let _ = event_tx.send(WorkerEvent::Failed(error));
-                            }
-                        }
-                    }
-                    WorkerCommand::Upload { local, remote } => {
-                        let result = fs::metadata(&local)
-                            .map_err(|_| "could not read local file metadata".to_owned())
-                            .and_then(|metadata| {
-                                if metadata.len() > MAX_UPLOAD_BYTES {
-                                    return Err(
-                                        "local file exceeds the 16 MiB transfer limit".to_owned()
-                                    );
-                                }
-                                fs::read(&local).map_err(|_| "could not read local file".to_owned())
-                            })
-                            .and_then(|bytes| {
-                                client
-                                    .write_file(&remote, &bytes)
-                                    .map_err(|error| error.to_string())
-                            });
-                        match result {
-                            Ok(()) => {
-                                let _ = event_tx
-                                    .send(WorkerEvent::Finished(format!("Uploaded {}", remote)));
-                                send_directory(&client, &event_tx, &current_path);
-                            }
-                            Err(error) => {
-                                let _ = event_tx.send(WorkerEvent::Failed(error));
-                            }
-                        }
-                    }
-                }
-            }
-        })?;
+/// Attach a local browser to a core-owned SFTP worker. Leaving this view only
+/// detaches it; the remote SFTP session remains alive for later reattachment.
+pub fn run(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<()> {
+    host.attach_sftp(session_id).map_err(map_host_error)?;
+    let result = run_attached(host, session_id);
+    match result {
+        Ok(()) => {
+            host.detach_sftp(session_id).map_err(map_host_error)?;
+            Ok(())
+        }
+        Err(error) => {
+            let _ = host.detach_sftp(session_id);
+            Err(error)
+        }
+    }
+}
 
+fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<()> {
     let _session = super::TerminalSession::enter()?;
-    let backend = CrosstermBackend::new(io::stdout());
-    let mut terminal = Terminal::new(backend)?;
+    let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut current_path = "/".to_owned();
-    let mut entries = Vec::new();
+    let mut entries: Vec<SftpDirectoryEntry> = Vec::new();
     let mut selected = 0usize;
     let mut status = "Loading remote directory…".to_owned();
     let mut input_mode: Option<InputMode> = None;
     let mut input = String::new();
+    let mut pending_download: Option<PathBuf> = None;
+
+    host.sftp_list_directory(session_id, current_path.clone())
+        .map_err(map_host_error)?;
 
     loop {
-        while let Ok(message) = event_rx.try_recv() {
-            match message {
-                WorkerEvent::Directory {
+        loop {
+            match host
+                .sftp_try_recv_event(session_id)
+                .map_err(map_host_error)?
+            {
+                Some(RuntimeSftpEvent::Directory {
                     path,
                     entries: found,
-                } => {
+                }) => {
                     current_path = path;
                     entries = found;
-                    entries.sort_by(|left, right| {
-                        right
-                            .is_directory
-                            .cmp(&left.is_directory)
-                            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
-                    });
+                    sort_entries(&mut entries);
                     selected = selected.min(entries.len().saturating_sub(1));
                     status = format!("{} item(s)", entries.len());
                 }
-                WorkerEvent::Finished(message) => status = message,
-                WorkerEvent::Failed(message) => status = format!("Error: {message}"),
+                Some(RuntimeSftpEvent::Downloaded { remote, bytes }) => {
+                    status = format!(
+                        "Received {} bytes from {remote}; saving locally…",
+                        bytes.len()
+                    );
+                    if let Some(local) = pending_download.take() {
+                        if local.exists() {
+                            status =
+                                "Local destination already exists; download discarded".to_owned();
+                        } else {
+                            match fs::write(&local, bytes) {
+                                Ok(()) => status = format!("Downloaded to {}", local.display()),
+                                Err(error) => {
+                                    status =
+                                        format!("Download received but local write failed: {error}")
+                                }
+                            }
+                        }
+                    } else {
+                        status = format!(
+                            "Downloaded {} bytes from {remote}, but no local destination was recorded",
+                            bytes.len()
+                        );
+                    }
+                }
+                Some(RuntimeSftpEvent::Uploaded { remote }) => {
+                    status = format!("Uploaded {remote}");
+                    host.sftp_list_directory(session_id, current_path.clone())
+                        .map_err(map_host_error)?;
+                }
+                Some(RuntimeSftpEvent::Failed { operation, message }) => {
+                    if operation == "download" || operation == "response queue" {
+                        pending_download = None;
+                    }
+                    status = format!("{operation} failed: {message}");
+                }
+                None => break,
             }
         }
 
@@ -157,20 +120,13 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
         terminal.draw(|frame| {
             let areas = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints([
-                    Constraint::Min(3),
-                    Constraint::Length(3),
-                    Constraint::Length(3),
-                ])
+                .constraints([Constraint::Min(3), Constraint::Length(3), Constraint::Length(3)])
                 .split(frame.area());
             let items: Vec<ListItem> = entries
                 .iter()
                 .map(|entry| {
                     let kind = if entry.is_directory { "[DIR] " } else { "[FILE]" };
-                    let size = entry
-                        .size
-                        .map(|size| format!("  {size} B"))
-                        .unwrap_or_default();
+                    let size = entry.size.map(|size| format!("  {size} B")).unwrap_or_default();
                     ListItem::new(format!("{kind} {}{size}", entry.name))
                 })
                 .collect();
@@ -185,7 +141,9 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
             let help = if input_mode.is_some() {
                 Paragraph::new(format!("Path: {input}  · Enter confirm · Esc cancel"))
             } else {
-                Paragraph::new("↑/↓ select · Enter open · Backspace parent · d download · u upload (may replace remote file) · r refresh · q back")
+                Paragraph::new(
+                    "↑/↓ select · Enter open · Backspace parent · d download · u upload · r refresh · q detach",
+                )
             }
             .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);
@@ -202,6 +160,12 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
             continue;
         };
         if key.kind != KeyEventKind::Press {
+            continue;
+        }
+        if pending_download.is_some() {
+            if matches!(key.code, KeyCode::Char('q') | KeyCode::Esc) {
+                status = "Wait for the active download to finish before detaching".to_owned();
+            }
             continue;
         }
 
@@ -222,19 +186,25 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
                     }
                     match mode {
                         InputMode::Download => {
-                            if let Some(entry) = entries.get(selected) {
-                                if entry.is_directory {
-                                    status = "Select a file to download".to_owned();
-                                    continue;
-                                }
-                                let local = PathBuf::from(value);
-                                if local.exists() {
-                                    status = "Local destination already exists".to_owned();
-                                    continue;
-                                }
-                                let remote = join_remote(&current_path, &entry.name);
-                                let _ = command_tx.send(WorkerCommand::Download { remote, local });
-                                status = "Downloading…".to_owned();
+                            let Some(entry) = entries.get(selected) else {
+                                continue;
+                            };
+                            if entry.is_directory {
+                                status = "Select a file to download".to_owned();
+                                continue;
+                            }
+                            let local = PathBuf::from(value);
+                            if local.exists() {
+                                status = "Local destination already exists".to_owned();
+                                continue;
+                            }
+                            let remote = join_remote(&current_path, &entry.name);
+                            pending_download = Some(local);
+                            if let Err(error) = host.sftp_download(session_id, remote.clone()) {
+                                pending_download = None;
+                                status = error.to_string();
+                            } else {
+                                status = format!("Downloading {remote}…");
                             }
                         }
                         InputMode::Upload => {
@@ -244,13 +214,29 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
                                 status = "Local path must include a valid file name".to_owned();
                                 continue;
                             };
-                            if !local.is_file() {
-                                status = "Local file does not exist".to_owned();
+                            let metadata = match fs::metadata(&local) {
+                                Ok(metadata) if metadata.is_file() => metadata,
+                                _ => {
+                                    status = "Local file does not exist".to_owned();
+                                    continue;
+                                }
+                            };
+                            if metadata.len() > MAX_UPLOAD_BYTES {
+                                status = "Local file exceeds the 16 MiB transfer limit".to_owned();
                                 continue;
                             }
+                            let bytes = match fs::read(&local) {
+                                Ok(bytes) => bytes,
+                                Err(error) => {
+                                    status = format!("Could not read local file: {error}");
+                                    continue;
+                                }
+                            };
                             let remote = join_remote(&current_path, name);
-                            let _ = command_tx.send(WorkerCommand::Upload { local, remote });
-                            status = "Uploading…".to_owned();
+                            match host.sftp_upload(session_id, remote.clone(), bytes) {
+                                Ok(()) => status = format!("Uploading {remote}…"),
+                                Err(error) => status = error.to_string(),
+                            }
                         }
                     }
                 }
@@ -264,16 +250,20 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
         }
 
         match key.code {
-            KeyCode::Char('q') | KeyCode::Esc => break,
+            KeyCode::Char('q') | KeyCode::Esc if pending_download.is_none() => break,
+            KeyCode::Char('q') | KeyCode::Esc => {
+                status = "Wait for the active download to finish before detaching".to_owned();
+            }
             KeyCode::Up => selected = selected.saturating_sub(1),
             KeyCode::Down if !entries.is_empty() => {
-                selected = (selected + 1).min(entries.len() - 1);
+                selected = (selected + 1).min(entries.len() - 1)
             }
             KeyCode::Enter => {
                 if let Some(entry) = entries.get(selected) {
                     if entry.is_directory {
                         let path = join_remote(&current_path, &entry.name);
-                        let _ = command_tx.send(WorkerCommand::List(path));
+                        host.sftp_list_directory(session_id, path)
+                            .map_err(map_host_error)?;
                         status = "Loading directory…".to_owned();
                     }
                 }
@@ -281,12 +271,14 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
             KeyCode::Backspace => {
                 let parent = remote_parent(&current_path);
                 if parent != current_path {
-                    let _ = command_tx.send(WorkerCommand::List(parent));
+                    host.sftp_list_directory(session_id, parent)
+                        .map_err(map_host_error)?;
                     status = "Loading parent directory…".to_owned();
                 }
             }
             KeyCode::Char('r') => {
-                let _ = command_tx.send(WorkerCommand::List(current_path.clone()));
+                host.sftp_list_directory(session_id, current_path.clone())
+                    .map_err(map_host_error)?;
                 status = "Refreshing…".to_owned();
             }
             KeyCode::Char('d') => {
@@ -309,22 +301,20 @@ pub fn run(connection: AuthenticatedSshSession) -> io::Result<()> {
             _ => {}
         }
     }
-    drop(command_tx);
     Ok(())
 }
 
-fn send_directory(client: &SftpClient, sender: &mpsc::Sender<WorkerEvent>, path: &str) {
-    match client.list_directory_entries(path) {
-        Ok(entries) => {
-            let _ = sender.send(WorkerEvent::Directory {
-                path: path.to_owned(),
-                entries,
-            });
-        }
-        Err(error) => {
-            let _ = sender.send(WorkerEvent::Failed(error.to_string()));
-        }
-    }
+fn sort_entries(entries: &mut [SftpDirectoryEntry]) {
+    entries.sort_by(|left, right| {
+        right
+            .is_directory
+            .cmp(&left.is_directory)
+            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+    });
+}
+
+fn map_host_error(error: RuntimeHostError) -> io::Error {
+    io::Error::other(format!("SFTP runtime host: {error}"))
 }
 
 fn join_remote(parent: &str, name: &str) -> String {

@@ -140,6 +140,12 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
         }
         let Event::Key(key) = event::read()? else { continue };
         if key.kind != KeyEventKind::Press { continue; }
+        if pending_download.is_some() {
+            if matches!(key.code, KeyCode::Char('q') | KeyCode::Esc) {
+                status = "Wait for the active download to finish before detaching".to_owned();
+            }
+            continue;
+        }
 
         if let Some(mode) = input_mode {
             match key.code {

@@ -127,7 +127,10 @@ impl RuntimeSessionHost {
     }
 
     pub fn send_input(&self, id: &str, bytes: &[u8]) -> Result<(), RuntimeHostError> {
-        let shell = self.shells.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
+        let shell = self
+            .shells
+            .get(id)
+            .ok_or(RuntimeHostError::SessionNotFound)?;
         if !self.attachments.contains(id) {
             return Err(RuntimeHostError::NotAttached);
         }

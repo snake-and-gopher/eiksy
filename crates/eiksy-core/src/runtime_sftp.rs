@@ -54,10 +54,7 @@ pub enum RuntimeSftpEvent {
 enum Command {
     List(String),
     Download(String),
-    Upload {
-        remote: String,
-        bytes: Vec<u8>,
-    },
+    Upload { remote: String, bytes: Vec<u8> },
 }
 
 /// Owns one SFTP worker. Request and response queues are bounded.

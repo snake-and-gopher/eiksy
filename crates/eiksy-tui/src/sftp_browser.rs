@@ -271,7 +271,7 @@ fn run_attached(
 
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc if pending_download.is_none() => {
-                break SftpBrowserExit::Detached;
+                break;
             }
             KeyCode::Char('q') | KeyCode::Esc => {
                 status = "Wait for the active download to finish before detaching".to_owned();

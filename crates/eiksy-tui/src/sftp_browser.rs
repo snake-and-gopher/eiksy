@@ -53,6 +53,7 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
     let mut status = "Loading remote directory…".to_owned();
     let mut input_mode: Option<InputMode> = None;
     let mut input = String::new();
+    let mut pending_download: Option<PathBuf> = None;
 
     host.sftp_list_directory(session_id, current_path.clone())
         .map_err(map_host_error)?;
@@ -74,7 +75,7 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                     status = format!("Downloaded {} bytes from {remote}; choose a local path with d only before starting transfer.", bytes.len());
                     // The transfer request carries no local path by design. The
                     // browser stores it in pending_download until this event.
-                    if let Some(local) = PENDING_DOWNLOAD.with(|slot| slot.borrow_mut().take()) {
+                    if let Some(local) = pending_download.take() {
                         if local.exists() {
                             status = "Local destination already exists; download discarded".to_owned();
                         } else {
@@ -167,9 +168,9 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                                 continue;
                             }
                             let remote = join_remote(&current_path, &entry.name);
-                            PENDING_DOWNLOAD.with(|slot| *slot.borrow_mut() = Some(local));
+                            pending_download = Some(local);
                             if let Err(error) = host.sftp_download(session_id, remote.clone()) {
-                                PENDING_DOWNLOAD.with(|slot| slot.borrow_mut().take());
+                                pending_download = None;
                                 status = error.to_string();
                             } else {
                                 status = format!("Downloading {remote}…");
@@ -258,9 +259,6 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
     Ok(())
 }
 
-thread_local! {
-    static PENDING_DOWNLOAD: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
-}
 
 fn sort_entries(entries: &mut [SftpDirectoryEntry]) {
     entries.sort_by(|left, right| {

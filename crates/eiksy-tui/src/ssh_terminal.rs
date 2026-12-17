@@ -234,7 +234,10 @@ mod tests {
             KeyCode::Char('s'),
             KeyModifiers::CONTROL | KeyModifiers::SHIFT
         )));
-        assert!(!is_switch_key(key(KeyCode::Char('s'), KeyModifiers::CONTROL)));
+        assert!(!is_switch_key(key(
+            KeyCode::Char('s'),
+            KeyModifiers::CONTROL
+        )));
         assert!(!is_disconnect_key(key(
             KeyCode::Char('s'),
             KeyModifiers::CONTROL | KeyModifiers::SHIFT

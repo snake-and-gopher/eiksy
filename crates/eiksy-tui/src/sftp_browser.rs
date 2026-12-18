@@ -39,6 +39,7 @@ pub enum SftpBrowserExit {
     SwitchRequested,
 }
 
+#[derive(Clone, Copy)]
 enum InputMode {
     Download,
     Upload,
@@ -100,10 +101,6 @@ fn run_attached(
                     status = format!("{} item(s)", entries.len());
                 }
                 Some(RuntimeSftpEvent::Downloaded { remote, bytes }) => {
-                    status = format!(
-                        "Received {} bytes from {remote}; saving locally…",
-                        bytes.len()
-                    );
                     if let Some(local) = pending_download.take() {
                         if local.exists() {
                             status =

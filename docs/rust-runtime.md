@@ -35,8 +35,8 @@ UI layers must not own business logic, authorization, credential handling, trans
 - [x] Add a shared in-memory runtime-session lifecycle registry with validated connect/disconnect/reconnect/close transitions.
 - [x] Convert imported OpenSSH aliases into native Rust profiles and resolve ProxyJump route plans.
 - [x] Execute validated ProxyJump routes through chained authenticated SSH sessions and bounded loopback forwarding workers (direct fallback is explicitly forbidden).
-- [ ] Implement the core-owned multi-session runtime and explicit attach/detach contracts for SSH shell and SFTP resources (see [ADR-0014](adr/0014-multi-session-runtime-ownership.md)).
-- [ ] Add native Kerberos/GSSAPI authentication (the current libssh2 build does not expose it).
+- [x] Implement the core-owned multi-session runtime and explicit attach/detach contracts for SSH shell and SFTP resources, including view switching with preserved SFTP state (see [ADR-0014](adr/0014-multi-session-runtime-ownership.md)).
+- [ ] Add native Kerberos/GSSAPI authentication. The current libssh2 transport does not expose it; the cross-platform backend decision gate is documented in [ADR-0015](adr/0015-kerberos-gssapi-transport.md).
 - [ ] Integrate profile selection, secure-store unlock and host-key approval into the CLI/TUI workflow.
 - [ ] Deliver a complete console workflow: sessions, terminal, files and command mode.
 - [ ] Port AI providers, conversation state, tools, policy, approval and audit.

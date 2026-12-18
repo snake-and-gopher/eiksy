@@ -10,5 +10,4 @@
 /// Keeping this bound in a standalone crate prevents experimental SSH
 /// dependencies from leaking into the production core before the transport
 /// migration is approved.
-pub fn require_gssapi_authenticator<T: russh::client::GssapiAuthenticator>() {
-}
+pub fn require_gssapi_authenticator<T: russh::client::GssapiAuthenticator>() {}

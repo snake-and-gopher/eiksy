@@ -1,11 +1,7 @@
 //! Ratatui adapter for the core-owned SFTP runtime.
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{fs, io, path::PathBuf, time::Duration};
 
-use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use eiksy_core::{
     runtime_host::{RuntimeHostError, RuntimeSessionHost},
     runtime_sftp::RuntimeSftpEvent,
@@ -20,6 +16,29 @@ use ratatui::{
 
 const MAX_UPLOAD_BYTES: u64 = 16 * 1024 * 1024;
 
+/// View-local state retained while an SFTP session is detached.
+#[derive(Clone, Debug)]
+pub struct SftpBrowserState {
+    current_path: String,
+    selected: usize,
+}
+
+impl Default for SftpBrowserState {
+    fn default() -> Self {
+        Self {
+            current_path: "/".to_owned(),
+            selected: 0,
+        }
+    }
+}
+
+/// Result of leaving the attached SFTP browser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SftpBrowserExit {
+    Detached,
+    SwitchRequested,
+}
+
 #[derive(Clone, Copy)]
 enum InputMode {
     Download,
@@ -28,13 +47,17 @@ enum InputMode {
 
 /// Attach a local browser to a core-owned SFTP worker. Leaving this view only
 /// detaches it; the remote SFTP session remains alive for later reattachment.
-pub fn run(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<()> {
+pub fn run(
+    host: &mut RuntimeSessionHost,
+    session_id: &str,
+    state: &mut SftpBrowserState,
+) -> io::Result<SftpBrowserExit> {
     host.attach_sftp(session_id).map_err(map_host_error)?;
-    let result = run_attached(host, session_id);
+    let result = run_attached(host, session_id, state);
     match result {
-        Ok(()) => {
+        Ok(exit) => {
             host.detach_sftp(session_id).map_err(map_host_error)?;
-            Ok(())
+            Ok(exit)
         }
         Err(error) => {
             let _ = host.detach_sftp(session_id);
@@ -43,12 +66,16 @@ pub fn run(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<()> {
     }
 }
 
-fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<()> {
+fn run_attached(
+    host: &mut RuntimeSessionHost,
+    session_id: &str,
+    state: &mut SftpBrowserState,
+) -> io::Result<SftpBrowserExit> {
     let _session = super::TerminalSession::enter()?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-    let mut current_path = "/".to_owned();
+    let mut current_path = state.current_path.clone();
     let mut entries: Vec<SftpDirectoryEntry> = Vec::new();
-    let mut selected = 0usize;
+    let mut selected = state.selected;
     let mut status = "Loading remote directory…".to_owned();
     let mut input_mode: Option<InputMode> = None;
     let mut input = String::new();
@@ -74,10 +101,6 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                     status = format!("{} item(s)", entries.len());
                 }
                 Some(RuntimeSftpEvent::Downloaded { remote, bytes }) => {
-                    status = format!(
-                        "Received {} bytes from {remote}; saving locally…",
-                        bytes.len()
-                    );
                     if let Some(local) = pending_download.take() {
                         if local.exists() {
                             status =
@@ -113,9 +136,9 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
             }
         }
 
-        let mut state = ListState::default();
+        let mut list_state = ListState::default();
         if !entries.is_empty() {
-            state.select(Some(selected.min(entries.len() - 1)));
+            list_state.select(Some(selected.min(entries.len() - 1)));
         }
         terminal.draw(|frame| {
             let areas = Layout::default()
@@ -137,12 +160,12 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                         .borders(Borders::ALL),
                 )
                 .highlight_symbol("▶ ");
-            frame.render_stateful_widget(list, areas[0], &mut state);
+            frame.render_stateful_widget(list, areas[0], &mut list_state);
             let help = if input_mode.is_some() {
                 Paragraph::new(format!("Path: {input}  · Enter confirm · Esc cancel"))
             } else {
                 Paragraph::new(
-                    "↑/↓ select · Enter open · Backspace parent · d download · u upload · r refresh · q detach",
+                    "↑/↓ select · Enter open · Backspace parent · d download · u upload · r refresh · Ctrl+Shift+S switch · q detach",
                 )
             }
             .block(Block::default().borders(Borders::ALL));
@@ -167,6 +190,16 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
                 status = "Wait for the active download to finish before detaching".to_owned();
             }
             continue;
+        }
+
+        if matches!(key.code, KeyCode::Char('s' | 'S'))
+            && key
+                .modifiers
+                .contains(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
+        {
+            state.current_path = current_path.clone();
+            state.selected = selected;
+            return Ok(SftpBrowserExit::SwitchRequested);
         }
 
         if let Some(mode) = input_mode {
@@ -250,7 +283,9 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
         }
 
         match key.code {
-            KeyCode::Char('q') | KeyCode::Esc if pending_download.is_none() => break,
+            KeyCode::Char('q') | KeyCode::Esc if pending_download.is_none() => {
+                break;
+            }
             KeyCode::Char('q') | KeyCode::Esc => {
                 status = "Wait for the active download to finish before detaching".to_owned();
             }
@@ -301,7 +336,9 @@ fn run_attached(host: &mut RuntimeSessionHost, session_id: &str) -> io::Result<(
             _ => {}
         }
     }
-    Ok(())
+    state.current_path = current_path;
+    state.selected = selected;
+    Ok(SftpBrowserExit::Detached)
 }
 
 fn sort_entries(entries: &mut [SftpDirectoryEntry]) {
@@ -339,6 +376,7 @@ fn remote_parent(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn remote_paths_join_and_navigate_without_duplicate_slashes() {

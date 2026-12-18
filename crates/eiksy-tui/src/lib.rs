@@ -4,6 +4,7 @@ pub mod sftp_browser;
 pub mod ssh_terminal;
 
 use std::{
+    collections::BTreeMap,
     env,
     error::Error,
     fs,
@@ -83,13 +84,22 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let known_hosts = KnownHostsStore::new(paths.data_dir.join("known_hosts"));
     let mut runtime_sessions = RuntimeSessionManager::new();
     let mut runtime_host = RuntimeSessionHost::new();
+    let mut sftp_view_states = BTreeMap::<String, sftp_browser::SftpBrowserState>::new();
+    let mut open_runtime_sessions = false;
 
     loop {
-        match run_menu(
-            &profiles,
-            &workspace.document().history,
-            runtime_sessions.len(),
-        )? {
+        sftp_view_states.retain(|id, _| runtime_sessions.get(id).is_some());
+        let action = if open_runtime_sessions {
+            open_runtime_sessions = false;
+            MenuAction::ShowRuntimeSessions
+        } else {
+            run_menu(
+                &profiles,
+                &workspace.document().history,
+                runtime_sessions.len(),
+            )?
+        };
+        match action {
             MenuAction::Quit => return Ok(()),
             MenuAction::ShowHistory => run_history(&workspace.document().history)?,
             MenuAction::ShowRuntimeSessions => {
@@ -103,8 +113,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         let result = if protocol == RuntimeSessionProtocol::Sftp
                             && state == RuntimeSessionState::Connected
                         {
-                            sftp_browser::run(&mut runtime_host, &session_id)
-                                .map_err(|error| Box::new(error) as Box<dyn Error>)
+                            let view_state =
+                                sftp_view_states.entry(session_id.clone()).or_default();
+                            match sftp_browser::run(&mut runtime_host, &session_id, view_state) {
+                                Ok(sftp_browser::SftpBrowserExit::Detached) => Ok(()),
+                                Ok(sftp_browser::SftpBrowserExit::SwitchRequested) => {
+                                    open_runtime_sessions = true;
+                                    Ok(())
+                                }
+                                Err(error) => Err(Box::new(error) as Box<dyn Error>),
+                            }
                         } else if protocol == RuntimeSessionProtocol::SshShell
                             && state == RuntimeSessionState::Connected
                         {
@@ -117,6 +135,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     Ok(())
                                 }
                                 Ok(ssh_terminal::SshTerminalExit::LocalDisconnect) => Ok(()),
+                                Ok(ssh_terminal::SshTerminalExit::SwitchRequested) => {
+                                    open_runtime_sessions = true;
+                                    Ok(())
+                                }
                                 Err(error) => {
                                     if !runtime_host.session_ids().contains(&session_id.as_str()) {
                                         runtime_sessions.mark_disconnected(
@@ -141,6 +163,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     &known_hosts,
                                     &mut runtime_sessions,
                                     &mut runtime_host,
+                                    &mut open_runtime_sessions,
                                     Some(session_id),
                                 ),
                                 RuntimeSessionProtocol::Sftp => connect_and_open_sftp(
@@ -151,6 +174,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     &known_hosts,
                                     &mut runtime_sessions,
                                     &mut runtime_host,
+                                    &mut sftp_view_states,
+                                    &mut open_runtime_sessions,
                                     Some(session_id),
                                 ),
                             }
@@ -224,6 +249,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &known_hosts,
                     &mut runtime_sessions,
                     &mut runtime_host,
+                    &mut open_runtime_sessions,
                     None,
                 ) {
                     eprintln!("\nConnection failed: {error}");
@@ -242,6 +268,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &known_hosts,
                     &mut runtime_sessions,
                     &mut runtime_host,
+                    &mut sftp_view_states,
+                    &mut open_runtime_sessions,
                     None,
                 ) {
                     eprintln!("\nSFTP failed: {error}");
@@ -763,6 +791,7 @@ fn connect_and_open_shell(
     known_hosts: &KnownHostsStore,
     runtime_sessions: &mut RuntimeSessionManager,
     runtime_host: &mut RuntimeSessionHost,
+    open_runtime_sessions: &mut bool,
     reconnect_id: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
     let mut storage = SecureStorageManager::new(data_dir, OsKeyring);
@@ -812,13 +841,17 @@ fn connect_and_open_shell(
     }
     runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
     println!(
-        "Connected to {}. Press Ctrl+Shift+Q to detach and return to Eiksy.",
+        "Connected to {}. Press Ctrl+Shift+S to switch sessions or Ctrl+Shift+Q to detach.",
         profile.name
     );
     let terminal_result = ssh_terminal::run_ssh_terminal(runtime_host, &runtime_id);
     match terminal_result {
         Ok(ssh_terminal::SshTerminalExit::LocalDisconnect) => {
             println!("SSH shell remains connected. Select it in Runtime sessions to reattach.");
+            Ok(())
+        }
+        Ok(ssh_terminal::SshTerminalExit::SwitchRequested) => {
+            *open_runtime_sessions = true;
             Ok(())
         }
         Ok(ssh_terminal::SshTerminalExit::RemoteClosed) => {
@@ -843,6 +876,8 @@ fn connect_and_open_sftp(
     known_hosts: &KnownHostsStore,
     runtime_sessions: &mut RuntimeSessionManager,
     runtime_host: &mut RuntimeSessionHost,
+    sftp_view_states: &mut BTreeMap<String, sftp_browser::SftpBrowserState>,
+    open_runtime_sessions: &mut bool,
     reconnect_id: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
     let mut storage = SecureStorageManager::new(data_dir, OsKeyring);
@@ -883,11 +918,18 @@ fn connect_and_open_sftp(
     }
     runtime_sessions.mark_connected(&runtime_id, current_unix_timestamp()?)?;
     println!(
-        "Connected to {}. Press q to detach the SFTP browser; the session remains active.",
+        "Connected to {}. Press Ctrl+Shift+S to switch sessions or q to detach.",
         profile.name
     );
-    sftp_browser::run(runtime_host, &runtime_id)?;
-    println!("SFTP view detached. Select this session in Runtime sessions to reattach.");
+    let view_state = sftp_view_states.entry(runtime_id.clone()).or_default();
+    match sftp_browser::run(runtime_host, &runtime_id, view_state)? {
+        sftp_browser::SftpBrowserExit::Detached => {
+            println!("SFTP view detached. Select this session in Runtime sessions to reattach.");
+        }
+        sftp_browser::SftpBrowserExit::SwitchRequested => {
+            *open_runtime_sessions = true;
+        }
+    }
     Ok(())
 }
 

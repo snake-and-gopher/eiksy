@@ -32,6 +32,7 @@ impl Drop for RawTerminal {
 pub enum SshTerminalExit {
     RemoteClosed,
     LocalDisconnect,
+    SwitchRequested,
 }
 
 /// Attach the local terminal to a core-owned shell. A local disconnect only
@@ -46,6 +47,10 @@ pub fn run_ssh_terminal(
         Ok(SshTerminalExit::LocalDisconnect) => {
             host.detach(session_id).map_err(map_host_error)?;
             Ok(SshTerminalExit::LocalDisconnect)
+        }
+        Ok(SshTerminalExit::SwitchRequested) => {
+            host.detach(session_id).map_err(map_host_error)?;
+            Ok(SshTerminalExit::SwitchRequested)
         }
         Ok(SshTerminalExit::RemoteClosed) => {
             host.close_session(session_id).map_err(map_host_error)?;
@@ -79,6 +84,9 @@ fn run_attached_terminal(
         if event::poll(Duration::from_millis(8))? {
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
+                    if is_switch_key(key) {
+                        return Ok(SshTerminalExit::SwitchRequested);
+                    }
                     if is_disconnect_key(key) {
                         return Ok(SshTerminalExit::LocalDisconnect);
                     }
@@ -129,6 +137,13 @@ fn run_attached_terminal(
 
 fn map_host_error(error: RuntimeHostError) -> io::Error {
     io::Error::other(format!("SSH runtime host: {error}"))
+}
+
+fn is_switch_key(key: KeyEvent) -> bool {
+    matches!(key.code, KeyCode::Char('s' | 'S'))
+        && key
+            .modifiers
+            .contains(KeyModifiers::CONTROL | KeyModifiers::SHIFT)
 }
 
 fn is_disconnect_key(key: KeyEvent) -> bool {
@@ -211,6 +226,22 @@ mod tests {
             encode_key(key(KeyCode::Char('c'), KeyModifiers::CONTROL)),
             Some(vec![3])
         );
+    }
+
+    #[test]
+    fn session_switch_hotkey_is_recognized_separately_from_disconnect() {
+        assert!(is_switch_key(key(
+            KeyCode::Char('s'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+        )));
+        assert!(!is_switch_key(key(
+            KeyCode::Char('s'),
+            KeyModifiers::CONTROL
+        )));
+        assert!(!is_disconnect_key(key(
+            KeyCode::Char('s'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+        )));
     }
 
     #[test]

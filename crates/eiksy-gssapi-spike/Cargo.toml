@@ -7,8 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 russh = { version = "0.66.2", default-features = false, features = ["ring"] }
-tokio = { version = "1", features = ["macros", "rt", "sync"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "net"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libgssapi = "0.11.0"
-

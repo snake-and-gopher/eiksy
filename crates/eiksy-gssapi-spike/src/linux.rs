@@ -39,8 +39,10 @@ impl LinuxGssapiProvider {
         }
 
         let service_name = format!("host@{host}");
-        let target = Name::new(service_name.as_bytes(), Some(&GSS_NT_HOSTBASED_SERVICE))
-            .map_err(|_| GssapiProviderError::Provider("could not import SSH service name".to_owned()))?;
+        let target =
+            Name::new(service_name.as_bytes(), Some(&GSS_NT_HOSTBASED_SERVICE)).map_err(|_| {
+                GssapiProviderError::Provider("could not import SSH service name".to_owned())
+            })?;
 
         let context = ClientCtx::new(
             None,
@@ -86,7 +88,9 @@ impl PlatformGssapiProvider for LinuxGssapiProvider {
 
                 let output_token = context
                     .step(input_token.as_deref(), None)
-                    .map_err(|_| GssapiProviderError::Provider("GSSAPI context step failed".to_owned()))?
+                    .map_err(|_| {
+                        GssapiProviderError::Provider("GSSAPI context step failed".to_owned())
+                    })?
                     .map(|token| token.to_vec());
 
                 if context.is_complete() {
@@ -96,7 +100,11 @@ impl PlatformGssapiProvider for LinuxGssapiProvider {
                         Some(
                             context
                                 .get_mic(&mic_data)
-                                .map_err(|_| GssapiProviderError::Provider("GSSAPI MIC generation failed".to_owned()))?
+                                .map_err(|_| {
+                                    GssapiProviderError::Provider(
+                                        "GSSAPI MIC generation failed".to_owned(),
+                                    )
+                                })?
                                 .to_vec(),
                         )
                     };
@@ -123,7 +131,10 @@ mod tests {
 
     #[test]
     fn advertises_only_kerberos_v5() {
-        assert_eq!(LinuxGssapiProvider::offered_mechanisms(), vec![GSS_MECH_KRB5.to_vec()]);
+        assert_eq!(
+            LinuxGssapiProvider::offered_mechanisms(),
+            vec![GSS_MECH_KRB5.to_vec()]
+        );
     }
 
     #[test]

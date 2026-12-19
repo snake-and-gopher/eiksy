@@ -11,3 +11,7 @@
 /// dependencies from leaking into the production core before the transport
 /// migration is approved.
 pub fn require_gssapi_authenticator<T: russh::GssapiAuthenticator>() {}
+
+pub mod provider;
+
+pub use provider::{GssapiProviderError, PlatformGssapiProvider, RusshGssapiAuthenticator};

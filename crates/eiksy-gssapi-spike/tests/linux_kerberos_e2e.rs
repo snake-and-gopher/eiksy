@@ -34,8 +34,7 @@ async fn exchanges_kerberos_context_and_verifies_client_mic() {
     );
 
     let service = format!("host@{host}");
-    let service_name =
-        Name::new(service.as_bytes(), Some(GSS_NT_HOSTBASED_SERVICE)).unwrap();
+    let service_name = Name::new(service.as_bytes(), Some(GSS_NT_HOSTBASED_SERVICE)).unwrap();
     let canonical_name = service_name.canonicalize(Some(GSS_MECH_KRB5)).unwrap();
     let mechanisms = OidSet::singleton(GSS_MECH_KRB5).unwrap();
     let acceptor_credential = Cred::acquire(
@@ -49,11 +48,7 @@ async fn exchanges_kerberos_context_and_verifies_client_mic() {
 
     let mut initiator = LinuxGssapiProvider::new(&host).unwrap();
     let first = initiator
-        .step(
-            Some(GSS_MECH_KRB5.to_vec()),
-            None,
-            Vec::new(),
-        )
+        .step(Some(GSS_MECH_KRB5.to_vec()), None, Vec::new())
         .await
         .expect("initiator must create its initial Kerberos token");
 
@@ -68,11 +63,7 @@ async fn exchanges_kerberos_context_and_verifies_client_mic() {
 
     let mic_data = b"eiksy-rfc4462-mech-list-mic";
     let final_step = initiator
-        .step(
-            None,
-            Some(server_token.to_vec()),
-            mic_data.to_vec(),
-        )
+        .step(None, Some(server_token.to_vec()), mic_data.to_vec())
         .await
         .expect("initiator must complete the mutual-authentication step");
 
@@ -85,7 +76,10 @@ async fn exchanges_kerberos_context_and_verifies_client_mic() {
         let extra = acceptor
             .step(&token, None)
             .expect("acceptor must process the final initiator token");
-        assert!(extra.is_none(), "acceptor unexpectedly requested another token");
+        assert!(
+            extra.is_none(),
+            "acceptor unexpectedly requested another token"
+        );
     }
 
     let mic = mic.expect("completed integrity-protected context must produce a MIC");

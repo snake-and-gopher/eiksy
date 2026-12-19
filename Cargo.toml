@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/eiksy-core", "crates/eiksy-cli", "crates/eiksy-tui"]
+members = ["crates/eiksy-core", "crates/eiksy-cli", "crates/eiksy-tui", "crates/eiksy-gssapi-spike"]
 
 [workspace.package]
 edition = "2021"

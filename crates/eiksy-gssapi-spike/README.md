@@ -30,7 +30,7 @@ already be available to the process for a real authentication exchange.
   never persist passwords.
 - The adapter rejects server-selected mechanism OIDs that were not advertised.
 - Providers must request integrity protection and keep delegation disabled by
-   default unless a separately reviewed policy explicitly enables it.
+  default unless a separately reviewed policy explicitly enables it.
 
 The adapter is exercised with a fake provider in unit tests. Linux unit tests
 cover provider construction and mechanism advertisement, but do not replace an

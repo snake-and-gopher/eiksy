@@ -70,7 +70,7 @@ jobs:
       - name: Install Linux keyring build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes pkg-config libdbus-1-dev
+          sudo apt-get install --yes pkg-config libdbus-1-dev libkrb5-dev
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable

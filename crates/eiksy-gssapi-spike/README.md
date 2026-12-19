@@ -60,3 +60,37 @@ cache, establishes a mutual GSS context with the service keytab, and produces
 a MIC that the acceptor verifies. It does not yet exercise SSH packet framing,
 RFC 4462 mechanism-list encoding, or an actual `sshd`; those remain required
 before production transport integration.
+
+
+## Live OpenSSH RFC 4462 test
+
+The ignored `linux_kerberos_ssh_e2e` test drives the actual `russh` client
+through `authenticate_gssapi_with_mic` against OpenSSH. It verifies the SSH
+server host key against an explicit OpenSSH public-key pin before sending
+authentication data. The server must have GSSAPI enabled and a matching
+`host/<canonical-hostname>` service principal in its keytab.
+
+Obtain the server's public host key line from a trusted channel, for example
+from the server console:
+
+```sh
+ssh-keygen -y -f /etc/ssh/ssh_host_ed25519_key
+```
+
+Acquire a client TGT into the process default credential cache, then run:
+
+```sh
+EIKSY_GSSAPI_SSH_E2E=1 \
+EIKSY_GSSAPI_SSH_HOST=ssh.example.test \
+EIKSY_GSSAPI_SSH_USER=alice \
+EIKSY_GSSAPI_SSH_HOST_KEY='ssh-ed25519 AAAAC3...' \
+EIKSY_GSSAPI_SSH_PORT=22 \
+cargo test -p eiksy-gssapi-spike --test linux_kerberos_ssh_e2e -- --ignored
+```
+
+The test is intentionally ignored in normal CI because it requires an external
+KDC, a provisioned client ticket, and an OpenSSH server. It is a protocol
+integration gate only; it does not switch the production `ssh2` transport to
+`russh`. A successful authentication proves the RFC 4462 exchange and MIC
+were accepted by OpenSSH, while the host-key pin prevents this test client
+from silently trusting an arbitrary server.

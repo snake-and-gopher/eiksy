@@ -14,4 +14,10 @@ pub fn require_gssapi_authenticator<T: russh::GssapiAuthenticator>() {}
 
 pub mod provider;
 
+#[cfg(target_os = "linux")]
+pub mod linux;
+
 pub use provider::{GssapiProviderError, PlatformGssapiProvider, RusshGssapiAuthenticator};
+
+#[cfg(target_os = "linux")]
+pub use linux::LinuxGssapiProvider;

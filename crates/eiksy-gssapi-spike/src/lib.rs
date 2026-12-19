@@ -1,9 +1,8 @@
 //! Compile-time probe for the GSSAPI extension point exposed by russh.
 //!
-//! This crate deliberately does not implement a platform authenticator and is
-//! not used by the production SSH transport. Its purpose is to pin the API
-//! contract in CI while the Unix Kerberos and Windows SSPI providers are
-//! evaluated independently.
+//! This crate contains experimental platform providers and is not used by the
+//! production SSH transport. Its purpose is to pin and validate the GSSAPI API
+//! contract before any provider is integrated into the core.
 
 /// A platform authenticator must implement russh's GSSAPI state-machine hook.
 ///
@@ -14,4 +13,10 @@ pub fn require_gssapi_authenticator<T: russh::GssapiAuthenticator>() {}
 
 pub mod provider;
 
+#[cfg(target_os = "linux")]
+pub mod linux;
+
 pub use provider::{GssapiProviderError, PlatformGssapiProvider, RusshGssapiAuthenticator};
+
+#[cfg(target_os = "linux")]
+pub use linux::LinuxGssapiProvider;

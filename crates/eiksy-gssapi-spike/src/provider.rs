@@ -50,6 +50,7 @@ impl From<SendError> for GssapiProviderError {
 pub trait PlatformGssapiProvider: Send {
     fn step(
         &mut self,
+        selected_mechanism: Option<Vec<u8>>,
         input_token: Option<Vec<u8>>,
         mic_data: Vec<u8>,
     ) -> impl Future<Output = Result<GssapiStep, GssapiProviderError>> + Send;
@@ -92,7 +93,7 @@ impl<P: PlatformGssapiProvider> russh::GssapiAuthenticator for RusshGssapiAuthen
         mic_data: Vec<u8>,
     ) -> impl Future<Output = Result<GssapiStep, Self::Error>> + Send {
         async move {
-            if let Some(selected) = selected_mechanism {
+            if let Some(selected) = selected_mechanism.as_ref() {
                 if !self
                     .offered_mechanisms
                     .iter()
@@ -102,7 +103,9 @@ impl<P: PlatformGssapiProvider> russh::GssapiAuthenticator for RusshGssapiAuthen
                 }
             }
 
-            self.provider.step(input_token, mic_data).await
+            self.provider
+                .step(selected_mechanism, input_token, mic_data)
+                .await
         }
     }
 }
@@ -119,6 +122,7 @@ mod tests {
     impl PlatformGssapiProvider for FakeProvider {
         async fn step(
             &mut self,
+            _selected_mechanism: Option<Vec<u8>>,
             _input_token: Option<Vec<u8>>,
             _mic_data: Vec<u8>,
         ) -> Result<GssapiStep, GssapiProviderError> {

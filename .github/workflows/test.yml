@@ -82,3 +82,22 @@ jobs:
 
       - name: Run Rust tests
         run: cargo test --workspace
+
+  linux-kerberos-sshd:
+    name: Linux Kerberos OpenSSH GSSAPI integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Kerberos and OpenSSH dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes pkg-config libkrb5-dev krb5-kdc krb5-admin-server openssh-server
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run live RFC 4462 integration test
+        run: bash scripts/test-linux-kerberos-sshd.sh

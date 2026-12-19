@@ -110,6 +110,7 @@ impl<P: PlatformGssapiProvider> russh::GssapiAuthenticator for RusshGssapiAuthen
 #[cfg(test)]
 mod tests {
     use super::*;
+    use russh::GssapiAuthenticator;
 
     struct FakeProvider {
         calls: usize,

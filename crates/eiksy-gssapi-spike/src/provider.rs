@@ -62,12 +62,11 @@ pub struct RusshGssapiAuthenticator<P> {
 }
 
 impl<P> RusshGssapiAuthenticator<P> {
-    pub fn new(
-        provider: P,
-        offered_mechanisms: Vec<Vec<u8>>,
-    ) -> Result<Self, GssapiProviderError> {
+    pub fn new(provider: P, offered_mechanisms: Vec<Vec<u8>>) -> Result<Self, GssapiProviderError> {
         if offered_mechanisms.is_empty()
-            || offered_mechanisms.iter().any(|mechanism| mechanism.is_empty())
+            || offered_mechanisms
+                .iter()
+                .any(|mechanism| mechanism.is_empty())
         {
             return Err(GssapiProviderError::NoMechanismsOffered);
         }
@@ -123,9 +122,7 @@ mod tests {
             _mic_data: Vec<u8>,
         ) -> Result<GssapiStep, GssapiProviderError> {
             self.calls += 1;
-            Ok(GssapiStep::Continue {
-                token: vec![0x01],
-            })
+            Ok(GssapiStep::Continue { token: vec![0x01] })
         }
     }
 

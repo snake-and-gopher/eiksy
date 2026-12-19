@@ -40,7 +40,7 @@ impl LinuxGssapiProvider {
 
         let service_name = format!("host@{host}");
         let target =
-            Name::new(service_name.as_bytes(), Some(&GSS_NT_HOSTBASED_SERVICE)).map_err(|_| {
+            Name::new(service_name.as_bytes(), Some(GSS_NT_HOSTBASED_SERVICE)).map_err(|_| {
                 GssapiProviderError::Provider("could not import SSH service name".to_owned())
             })?;
 

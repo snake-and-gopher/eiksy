@@ -97,7 +97,7 @@ impl<P: PlatformGssapiProvider> russh::GssapiAuthenticator for RusshGssapiAuthen
                 if !self
                     .offered_mechanisms
                     .iter()
-                    .any(|offered| offered == &selected)
+                    .any(|offered| offered == selected)
                 {
                     return Err(GssapiProviderError::UnsupportedMechanism);
                 }

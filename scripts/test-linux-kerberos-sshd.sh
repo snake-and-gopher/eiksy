@@ -48,7 +48,7 @@ cat >"$KRB5_CONFIG_FILE" <<EOF
 
 [realms]
  $REALM = {
-  kdc = 127.0.0.1:88
+  kdc = 127.0.0.1:10088
   admin_server = 127.0.0.1:749
  }
 
@@ -59,8 +59,8 @@ EOF
 
 cat >"$KDC_CONFIG_FILE" <<EOF
 [kdcdefaults]
- kdc_ports = 88
- kdc_tcp_ports = 88
+ kdc_ports = 10088
+ kdc_tcp_ports = 10088
 
 [realms]
  $REALM = {

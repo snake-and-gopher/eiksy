@@ -7,3 +7,6 @@ rust-version.workspace = true
 
 [dependencies]
 russh = { version = "0.66.2", default-features = false, features = ["ring"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

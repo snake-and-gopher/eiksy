@@ -39,3 +39,24 @@ integration test against a live SSH server configured for
 
 No production transport changes are permitted until native providers and an
 end-to-end exchange pass integration tests on the supported platforms.
+
+
+## Live Linux Kerberos context test
+
+The ignored integration test exercises the real Linux initiator against a
+GSS-API acceptor using the system Kerberos implementation. It requires a
+reachable KDC, a client TGT in the process default credential cache, and a
+keytab containing the `host/<canonical-hostname>` service principal.
+
+```sh
+EIKSY_GSSAPI_E2E=1 \
+EIKSY_GSSAPI_HOST=ssh.example.test \
+KRB5_KTNAME=FILE:/secure/path/host.keytab \
+cargo test -p eiksy-gssapi-spike --test linux_kerberos_e2e -- --ignored
+```
+
+The test verifies that the initiator obtains credentials from the default
+cache, establishes a mutual GSS context with the service keytab, and produces
+a MIC that the acceptor verifies. It does not yet exercise SSH packet framing,
+RFC 4462 mechanism-list encoding, or an actual `sshd`; those remain required
+before production transport integration.

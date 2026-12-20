@@ -16,6 +16,13 @@ use russh::GssapiStep;
 
 use crate::{GssapiProviderError, PlatformGssapiProvider};
 
+// RFC 4462 carries mechanism OIDs as complete DER-encoded ASN.1 OBJECT
+// IDENTIFIER values. libgssapi's GSS_MECH_KRB5 constant contains only the
+// OID value octets, without the DER tag and length.
+const KERBEROS_V5_DER_OID: &[u8] = &[
+    0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x02,
+];
+
 /// Linux GSSAPI provider for the Kerberos V5 mechanism.
 ///
 /// `host` must be the canonical SSH server hostname used to construct the
@@ -60,8 +67,9 @@ impl LinuxGssapiProvider {
     }
 
     /// Return the only mechanism this provider can negotiate: Kerberos V5.
+    /// The value is DER-encoded as required by RFC 4462 and russh.
     pub fn offered_mechanisms() -> Vec<Vec<u8>> {
-        vec![GSS_MECH_KRB5.to_vec()]
+        vec![KERBEROS_V5_DER_OID.to_vec()]
     }
 }
 
@@ -76,7 +84,7 @@ impl PlatformGssapiProvider for LinuxGssapiProvider {
 
         async move {
             if let Some(selected) = selected_mechanism {
-                if selected.as_slice() != &*GSS_MECH_KRB5 {
+                if selected.as_slice() != KERBEROS_V5_DER_OID {
                     return Err(GssapiProviderError::UnsupportedMechanism);
                 }
             }
@@ -130,10 +138,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn advertises_only_kerberos_v5() {
+    fn advertises_der_encoded_kerberos_v5_oid() {
         assert_eq!(
             LinuxGssapiProvider::offered_mechanisms(),
-            vec![GSS_MECH_KRB5.to_vec()]
+            vec![vec![
+                0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x02
+            ]]
         );
     }
 

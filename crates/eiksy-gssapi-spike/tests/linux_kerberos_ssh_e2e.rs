@@ -30,8 +30,21 @@ impl Handler for PinnedHostKey {
         &mut self,
         server_public_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
+        // OpenSSH .pub files commonly include a trailing human-readable
+        // comment, while russh serializes the same key without that comment.
+        // Compare the key type and base64 payload, never the optional comment.
         let presented = server_public_key.public_key().to_openssh().ok();
-        Ok(presented.as_deref() == Some(self.expected.as_str()))
+        let key_identity = |value: &str| {
+            let mut fields = value.split_whitespace();
+            match (fields.next(), fields.next()) {
+                (Some(key_type), Some(key_data)) => Some((key_type, key_data)),
+                _ => None,
+            }
+        };
+        Ok(presented
+            .as_deref()
+            .and_then(key_identity)
+            == key_identity(&self.expected))
     }
 }
 

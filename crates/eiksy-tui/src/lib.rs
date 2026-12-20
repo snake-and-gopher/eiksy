@@ -1,5 +1,6 @@
 //! Terminal-first application adapter. Business rules and security decisions
 //! stay in the shared core; this module only coordinates user interaction.
+mod profile_auth_ui;
 pub mod sftp_browser;
 pub mod ssh_terminal;
 
@@ -8,7 +9,7 @@ use std::{
     env,
     error::Error,
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -25,7 +26,10 @@ use eiksy_core::{
     secure_storage::OsKeyring,
     sessions::{HistoryEntry, SessionProfile},
     ssh_connection::{connect_ssh_profile, SshConnectionError},
-    ssh_profiles::import_openssh_profiles,
+    ssh_profiles::{
+        import_openssh_profiles, merge_imported_profiles, resolve_ssh_route, CONFIG_MANAGED_OPTION,
+        PROXY_JUMP_OPTION,
+    },
     ssh_shell::TerminalSize,
     ssh_transport::{AuthenticatedSshSession, KnownHostsStore, SshTransportError},
     vault::{SecureStorageManager, SecureStorageState},
@@ -67,7 +71,8 @@ enum MenuAction {
     AddProfile,
     EditProfile(usize),
     DeleteProfile(usize),
-    ImportSshConfig,
+    ConfigureAuthentication(usize),
+    ToggleSecureStorage,
     ShowHistory,
     ShowRuntimeSessions,
     Quit,
@@ -81,6 +86,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut workspace = WorkspaceStore::open(&paths.data_dir)?;
     workspace.save()?;
     let mut profiles = workspace.document().sessions.clone();
+    let startup_notice =
+        match import_default_ssh_config(&mut profiles, &mut workspace, &paths.ssh_config) {
+            Ok(conflicts) if conflicts > 0 => {
+                format!("SSH config: {conflicts} alias conflict(s) retained their saved endpoint.")
+            }
+            Ok(_) => String::new(),
+            Err(error) => format!("SSH config was not refreshed: {error}"),
+        };
+    let mut storage = SecureStorageManager::new(&paths.data_dir, OsKeyring);
     let known_hosts = KnownHostsStore::new(paths.data_dir.join("known_hosts"));
     let mut runtime_sessions = RuntimeSessionManager::new();
     let mut runtime_host = RuntimeSessionHost::new();
@@ -97,6 +111,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 &profiles,
                 &workspace.document().history,
                 runtime_sessions.len(),
+                storage.state(),
+                &startup_notice,
             )?
         };
         match action {
@@ -159,7 +175,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     &profile,
                                     &mut profiles,
                                     &mut workspace,
-                                    &paths.data_dir,
+                                    &storage,
                                     &known_hosts,
                                     &mut runtime_sessions,
                                     &mut runtime_host,
@@ -170,7 +186,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                     &profile,
                                     &mut profiles,
                                     &mut workspace,
-                                    &paths.data_dir,
+                                    &storage,
                                     &known_hosts,
                                     &mut runtime_sessions,
                                     &mut runtime_host,
@@ -197,7 +213,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             }
             MenuAction::AddProfile => {
-                match create_profile_interactively() {
+                match create_profile_interactively(&profiles) {
                     Ok(profile) => {
                         profiles.push(profile);
                         persist_profiles(&profiles, &mut workspace)?;
@@ -209,7 +225,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             MenuAction::EditProfile(index) => {
                 if let Some(profile) = profiles.get(index).cloned() {
-                    match edit_profile_interactively(&profile) {
+                    match edit_profile_interactively(&profile, &profiles) {
                         Ok(updated) => {
                             profiles[index] = updated;
                             persist_profiles(&profiles, &mut workspace)?;
@@ -230,10 +246,22 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
                 wait_for_enter()?;
             }
-            MenuAction::ImportSshConfig => {
-                match import_default_ssh_config(&mut profiles, &mut workspace, &paths.ssh_config) {
-                    Ok(count) => println!("Imported or updated {count} SSH profile(s)."),
-                    Err(error) => eprintln!("SSH config import: {error}"),
+            MenuAction::ConfigureAuthentication(index) => {
+                if let Some(profile) = profiles.get(index) {
+                    match profile_auth_ui::configure(profile, &mut workspace, &mut storage) {
+                        Ok(true) => {
+                            profiles = workspace.document().sessions.clone();
+                            println!("SSH authentication updated.");
+                        }
+                        Ok(false) => {}
+                        Err(error) => eprintln!("Authentication setup: {error}"),
+                    }
+                }
+                wait_for_enter()?;
+            }
+            MenuAction::ToggleSecureStorage => {
+                if let Err(error) = profile_auth_ui::toggle_storage(&mut storage) {
+                    eprintln!("Secure storage: {error}");
                 }
                 wait_for_enter()?;
             }
@@ -245,7 +273,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &profile,
                     &mut profiles,
                     &mut workspace,
-                    &paths.data_dir,
+                    &storage,
                     &known_hosts,
                     &mut runtime_sessions,
                     &mut runtime_host,
@@ -264,7 +292,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &profile,
                     &mut profiles,
                     &mut workspace,
-                    &paths.data_dir,
+                    &storage,
                     &known_hosts,
                     &mut runtime_sessions,
                     &mut runtime_host,
@@ -321,6 +349,8 @@ fn run_menu(
     profiles: &[SessionProfile],
     history: &[HistoryEntry],
     runtime_count: usize,
+    storage_state: SecureStorageState,
+    startup_notice: &str,
 ) -> io::Result<MenuAction> {
     let _session = TerminalSession::enter()?;
     let backend = CrosstermBackend::new(io::stdout());
@@ -338,18 +368,20 @@ fn run_menu(
         terminal.draw(|frame| {
             let areas = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints([Constraint::Min(3), Constraint::Length(3)])
+                .constraints([Constraint::Min(3), Constraint::Length(6)])
                 .split(frame.area());
             let items: Vec<ListItem> = profiles
                 .iter()
                 .map(|profile| {
                     ListItem::new(format!(
-                        "{}  {}@{}:{}{}{}",
+                        "{}  [{}]  {}@{}:{}  ({}){}{}",
                         profile.name,
+                        profile.id,
                         profile.username,
                         profile.host,
                         profile.port,
-                        if profile.options.contains_key("ssh.proxy_jump") {
+                        profile_auth_ui::authentication_label(profile.authentication_method),
+                        if profile.options.contains_key(PROXY_JUMP_OPTION) {
                             "  [ProxyJump]"
                         } else {
                             ""
@@ -372,9 +404,11 @@ fn run_menu(
                 .highlight_symbol("▶ ");
             frame.render_stateful_widget(list, areas[0], &mut state);
             let help = Paragraph::new(format!(
-                "↑/↓ select  Enter shell  s SFTP  h history ({})  r sessions ({})  a add  e edit  d delete  i import  q quit",
+                "↑/↓ select  Enter shell  s SFTP  h history ({})  r sessions ({})\n a add  e edit  c authentication  d delete  u secure storage ({})  q quit\n{}",
                 history.len(),
-                runtime_count
+                runtime_count,
+                profile_auth_ui::storage_label(storage_state),
+                startup_notice
             ))
             .block(Block::default().borders(Borders::ALL));
             frame.render_widget(help, areas[1]);
@@ -413,8 +447,11 @@ fn run_menu(
                 KeyCode::Char('d') | KeyCode::Char('D') if !profiles.is_empty() => {
                     return Ok(MenuAction::DeleteProfile(selected));
                 }
-                KeyCode::Char('i') | KeyCode::Char('I') => {
-                    return Ok(MenuAction::ImportSshConfig);
+                KeyCode::Char('c') | KeyCode::Char('C') if !profiles.is_empty() => {
+                    return Ok(MenuAction::ConfigureAuthentication(selected));
+                }
+                KeyCode::Char('u') | KeyCode::Char('U') => {
+                    return Ok(MenuAction::ToggleSecureStorage);
                 }
                 _ => {}
             }
@@ -608,14 +645,16 @@ fn persist_profiles(
     Ok(())
 }
 
-fn create_profile_interactively() -> Result<SessionProfile, Box<dyn Error>> {
-    println!("\nCreate SSH profile (credentials are configured separately).");
+fn create_profile_interactively(
+    profiles: &[SessionProfile],
+) -> Result<SessionProfile, Box<dyn Error>> {
+    println!("\nCreate SSH profile (configure authentication using C afterwards).");
     let name = prompt_value("Name", "")?;
     let host = prompt_value("Host", "")?;
     let port = prompt_value("Port", "22")?;
     let username = prompt_value("Username", "")?;
-    let id = unique_profile_id(&name, &[])?;
-    let profile = SessionProfile {
+    let id = unique_profile_id(&name, profiles)?;
+    let mut profile = SessionProfile {
         id,
         name,
         protocol_id: "ssh".to_owned(),
@@ -625,10 +664,14 @@ fn create_profile_interactively() -> Result<SessionProfile, Box<dyn Error>> {
         ..SessionProfile::default()
     };
     validate_profile_fields(&profile)?;
+    prompt_proxy_jump(&mut profile, profiles)?;
     Ok(profile)
 }
 
-fn edit_profile_interactively(existing: &SessionProfile) -> Result<SessionProfile, Box<dyn Error>> {
+fn edit_profile_interactively(
+    existing: &SessionProfile,
+    profiles: &[SessionProfile],
+) -> Result<SessionProfile, Box<dyn Error>> {
     println!("\nEdit SSH profile. Leave a value empty to keep it unchanged.");
     let mut updated = existing.clone();
     updated.name = prompt_value("Name", &existing.name)?;
@@ -637,7 +680,40 @@ fn edit_profile_interactively(existing: &SessionProfile) -> Result<SessionProfil
     updated.port = parse_port(&port)?;
     updated.username = prompt_value("Username", &existing.username)?;
     validate_profile_fields(&updated)?;
+    prompt_proxy_jump(&mut updated, profiles)?;
+    if (updated.host != existing.host
+        || updated.port != existing.port
+        || updated.username != existing.username)
+        && (existing.secret_ref.is_some() || existing.private_key_passphrase_ref.is_some())
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "change authentication to Agent or Kerberos first, then edit the endpoint and configure new credentials",
+        )
+        .into());
+    }
+    // Editing connection metadata transfers ownership from ssh config to the user.
+    updated.options.remove(CONFIG_MANAGED_OPTION);
     Ok(updated)
+}
+
+fn prompt_proxy_jump(
+    profile: &mut SessionProfile,
+    profiles: &[SessionProfile],
+) -> Result<(), Box<dyn Error>> {
+    let current = profile
+        .options
+        .get(PROXY_JUMP_OPTION)
+        .map(String::as_str)
+        .unwrap_or("none");
+    let jump = prompt_value("ProxyJump profile ID (none for direct)", current)?;
+    if jump.eq_ignore_ascii_case("none") {
+        profile.options.remove(PROXY_JUMP_OPTION);
+    } else {
+        profile.options.insert(PROXY_JUMP_OPTION.to_owned(), jump);
+    }
+    resolve_ssh_route(profile, profiles)?;
+    Ok(())
 }
 
 fn prompt_value(label: &str, current: &str) -> Result<String, Box<dyn Error>> {
@@ -746,61 +822,49 @@ fn import_default_ssh_config(
     workspace: &mut WorkspaceStore,
     config_path: &Path,
 ) -> Result<usize, Box<dyn Error>> {
-    let input = fs::read_to_string(config_path)?;
-    let imported = import_openssh_profiles(&input);
-    if imported.is_empty() {
-        return Ok(0);
+    const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
+    let config = match fs::File::open(config_path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error.into()),
+    };
+    let mut input = String::new();
+    config
+        .take(MAX_CONFIG_BYTES + 1)
+        .read_to_string(&mut input)?;
+    if input.len() as u64 > MAX_CONFIG_BYTES {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "SSH config exceeds 4 MiB").into());
     }
-
-    let imported_count = imported.len();
-    let merged = merge_imported_profiles(profiles, imported);
-    let settings = workspace.document().settings.clone();
-    workspace.replace(merged.clone(), settings)?;
-    *profiles = merged;
-    Ok(imported_count)
-}
-
-fn merge_imported_profiles(
-    existing_profiles: &[SessionProfile],
-    imported_profiles: Vec<SessionProfile>,
-) -> Vec<SessionProfile> {
-    let mut merged = existing_profiles.to_vec();
-    for mut imported in imported_profiles {
-        if let Some(existing) = merged.iter().find(|item| item.id == imported.id) {
-            // Config refresh updates connection metadata but never silently
-            // replaces a user's explicit authentication choice or secret refs.
-            imported.authentication_method = existing.authentication_method;
-            imported.secret_ref = existing.secret_ref.clone();
-            imported.private_key_passphrase_ref = existing.private_key_passphrase_ref.clone();
-            imported.last_launched_at = existing.last_launched_at.clone();
-            if let Some(target) = merged.iter_mut().find(|item| item.id == imported.id) {
-                *target = imported;
-            }
-        } else {
-            merged.push(imported);
+    let mut imported = import_openssh_profiles(&input);
+    let default_user = env::var("USER")
+        .or_else(|_| env::var("USERNAME"))
+        .unwrap_or_default();
+    for profile in &mut imported {
+        if profile.username.is_empty() {
+            profile.username = default_user.clone();
         }
     }
-    merged
+    let (merged, conflicts) = merge_imported_profiles(profiles, imported);
+    let mut settings = workspace.document().settings.clone();
+    settings.ssh_config_auto_loaded = true;
+    if merged != *profiles || settings != workspace.document().settings {
+        workspace.replace(merged.clone(), settings)?;
+        *profiles = merged;
+    }
+    Ok(conflicts)
 }
 
 fn connect_and_open_shell(
     profile: &SessionProfile,
     profiles: &mut Vec<SessionProfile>,
     workspace: &mut WorkspaceStore,
-    data_dir: &Path,
+    storage: &SecureStorageManager<OsKeyring>,
     known_hosts: &KnownHostsStore,
     runtime_sessions: &mut RuntimeSessionManager,
     runtime_host: &mut RuntimeSessionHost,
     open_runtime_sessions: &mut bool,
     reconnect_id: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
-    let mut storage = SecureStorageManager::new(data_dir, OsKeyring);
-    match storage.state() {
-        SecureStorageState::Uninitialized => storage.initialize()?,
-        SecureStorageState::Locked => storage.unlock()?,
-        SecureStorageState::Unlocked => {}
-    }
-
     let runtime_id = if let Some(id) = reconnect_id {
         runtime_sessions.begin_reconnect(&id)?;
         id
@@ -809,8 +873,7 @@ fn connect_and_open_shell(
         runtime_sessions.begin(id.clone(), profile.id.clone(), profile.name.clone())?;
         id
     };
-    let connection = match connect_with_host_key_approval(profile, profiles, &storage, known_hosts)
-    {
+    let connection = match connect_with_host_key_approval(profile, profiles, storage, known_hosts) {
         Ok(connection) => connection,
         Err(error) => {
             runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
@@ -872,7 +935,7 @@ fn connect_and_open_sftp(
     profile: &SessionProfile,
     profiles: &mut Vec<SessionProfile>,
     workspace: &mut WorkspaceStore,
-    data_dir: &Path,
+    storage: &SecureStorageManager<OsKeyring>,
     known_hosts: &KnownHostsStore,
     runtime_sessions: &mut RuntimeSessionManager,
     runtime_host: &mut RuntimeSessionHost,
@@ -880,13 +943,6 @@ fn connect_and_open_sftp(
     open_runtime_sessions: &mut bool,
     reconnect_id: Option<String>,
 ) -> Result<(), Box<dyn Error>> {
-    let mut storage = SecureStorageManager::new(data_dir, OsKeyring);
-    match storage.state() {
-        SecureStorageState::Uninitialized => storage.initialize()?,
-        SecureStorageState::Locked => storage.unlock()?,
-        SecureStorageState::Unlocked => {}
-    }
-
     let runtime_id = if let Some(id) = reconnect_id {
         runtime_sessions.begin_reconnect(&id)?;
         id
@@ -900,8 +956,7 @@ fn connect_and_open_sftp(
         )?;
         id
     };
-    let connection = match connect_with_host_key_approval(profile, profiles, &storage, known_hosts)
-    {
+    let connection = match connect_with_host_key_approval(profile, profiles, storage, known_hosts) {
         Ok(connection) => connection,
         Err(error) => {
             runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
@@ -1073,37 +1128,45 @@ mod tests {
 
     #[test]
     fn profile_import_preserves_last_connected_timestamp() {
-        let existing = vec![SessionProfile {
-            id: "prod".into(),
-            last_launched_at: Some("1797206400".into()),
-            ..SessionProfile::default()
-        }];
+        let mut existing =
+            import_openssh_profiles("Host prod\n HostName prod.example.net\n User deploy\n");
+        existing[0].last_launched_at = Some("1797206400".into());
         let imported =
             import_openssh_profiles("Host prod\n HostName prod.example.net\n User deploy\n");
-        let merged = merge_imported_profiles(&existing, imported);
+        let (merged, _) = merge_imported_profiles(&existing, imported);
         assert_eq!(merged[0].last_launched_at.as_deref(), Some("1797206400"));
     }
 
     #[test]
-    fn profile_import_updates_existing_aliases_without_duplicates() {
-        let mut profiles = vec![SessionProfile {
-            id: "prod".into(),
-            name: "Old name".into(),
-            ..SessionProfile::default()
-        }];
-        let imported = import_openssh_profiles(
-            "Host prod\n HostName prod.example.net\n User deploy\n\nHost staging\n HostName staging.example.net\n User deploy\n",
-        );
-        profiles[0].authentication_method = eiksy_core::sessions::SshAuthenticationMethod::Password;
-        profiles[0].secret_ref = Some("ssh:prod:password".into());
-        let profiles = merge_imported_profiles(&profiles, imported);
-        assert_eq!(profiles.len(), 2);
-        assert_eq!(profiles[0].host, "prod.example.net");
+    fn startup_import_is_idempotent_and_refreshes_managed_endpoints() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("config");
+        let mut workspace = WorkspaceStore::open(directory.path()).unwrap();
+        let mut profiles = Vec::new();
         assert_eq!(
-            profiles[0].authentication_method,
-            eiksy_core::sessions::SshAuthenticationMethod::Password
+            import_default_ssh_config(&mut profiles, &mut workspace, &config).unwrap(),
+            0
         );
-        assert_eq!(profiles[0].secret_ref.as_deref(), Some("ssh:prod:password"));
-        assert_eq!(profiles[1].id, "staging");
+        assert!(profiles.is_empty());
+        fs::write(
+            &config,
+            "Host prod\n HostName first.example.net\n User deploy\n",
+        )
+        .unwrap();
+        import_default_ssh_config(&mut profiles, &mut workspace, &config).unwrap();
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].host, "first.example.net");
+        fs::write(
+            &config,
+            "Host prod\n HostName second.example.net\n User deploy\n",
+        )
+        .unwrap();
+        import_default_ssh_config(&mut profiles, &mut workspace, &config).unwrap();
+        import_default_ssh_config(&mut profiles, &mut workspace, &config).unwrap();
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].host, "second.example.net");
+        assert!(workspace.document().settings.ssh_config_auto_loaded);
+        let reopened = WorkspaceStore::open(directory.path()).unwrap();
+        assert_eq!(reopened.document().sessions, profiles);
     }
 }

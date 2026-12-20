@@ -19,7 +19,9 @@ use crate::{GssapiProviderError, PlatformGssapiProvider};
 // RFC 4462 carries mechanism OIDs as complete DER-encoded ASN.1 OBJECT
 // IDENTIFIER values. libgssapi's GSS_MECH_KRB5 constant contains only the
 // OID value octets, without the DER tag and length.
-const KERBEROS_V5_DER_OID: &[u8] = &[0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x02];
+const KERBEROS_V5_DER_OID: &[u8] = &[
+    0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x02,
+];
 
 /// Linux GSSAPI provider for the Kerberos V5 mechanism.
 ///
@@ -139,7 +141,9 @@ mod tests {
     fn advertises_der_encoded_kerberos_v5_oid() {
         assert_eq!(
             LinuxGssapiProvider::offered_mechanisms(),
-            vec![vec![0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x02]]
+            vec![vec![
+                0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 0x01, 0x02, 0x02
+            ]]
         );
     }
 

@@ -181,7 +181,20 @@ fn run_shell(
     events: SyncSender<SshShellEvent>,
     shutdown: Arc<AtomicBool>,
 ) {
-    let session = connection.session();
+    #[cfg(any(target_os = "linux", windows))]
+    if let Some(session) = connection.gssapi() {
+        run_gssapi_shell(session, size, commands, events, shutdown);
+        return;
+    }
+
+    let Some(session) = connection.session() else {
+        send_lifecycle_event(
+            &events,
+            SshShellEvent::Failed(SshShellError::Transport),
+            &shutdown,
+        );
+        return;
+    };
     let mut channel = match session.channel_session() {
         Ok(channel) => channel,
         Err(_) => {
@@ -331,6 +344,96 @@ fn run_shell(
     let _ = channel.close();
     let status = channel.exit_status().ok();
     send_lifecycle_event(&events, SshShellEvent::Exited { status }, &shutdown);
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn run_gssapi_shell(
+    session: &crate::ssh_gssapi::GssapiSession,
+    size: TerminalSize,
+    commands: Receiver<Command>,
+    events: SyncSender<SshShellEvent>,
+    shutdown: Arc<AtomicBool>,
+) {
+    use crate::ssh_gssapi::channel_request_succeeded;
+    use russh::ChannelMsg;
+    use tokio::time::timeout;
+
+    let duration = session.io_timeout;
+    let result = session.runtime.block_on(async {
+        let mut channel = timeout(duration, session.handle.channel_open_session())
+            .await
+            .map_err(|_| SshShellError::ChannelOpen)?
+            .map_err(|_| SshShellError::ChannelOpen)?;
+        timeout(
+            duration,
+            channel.request_pty(true, "xterm-256color", size.columns, size.rows, 0, 0, &[]),
+        )
+        .await
+        .map_err(|_| SshShellError::PtyRequest)?
+        .map_err(|_| SshShellError::PtyRequest)?;
+        if !channel_request_succeeded(&mut channel, duration).await {
+            return Err(SshShellError::PtyRequest);
+        }
+        timeout(duration, channel.request_shell(true))
+            .await
+            .map_err(|_| SshShellError::ShellStart)?
+            .map_err(|_| SshShellError::ShellStart)?;
+        if !channel_request_succeeded(&mut channel, duration).await {
+            return Err(SshShellError::ShellStart);
+        }
+        send_lifecycle_event(&events, SshShellEvent::Started, &shutdown);
+
+        let mut status = None;
+        let mut truncated = false;
+        while !shutdown.load(Ordering::Acquire) {
+            // Process one queued command before polling output so input flooding
+            // cannot starve remote output or grow an unbounded pending buffer.
+            let command_result = match commands.try_recv() {
+                Ok(Command::Input(bytes)) => timeout(duration, channel.data_bytes(bytes))
+                    .await
+                    .map_err(|_| SshShellError::Transport)?
+                    .map_err(|_| SshShellError::Transport),
+                Ok(Command::Resize(size)) => timeout(
+                    duration,
+                    channel.window_change(size.columns, size.rows, 0, 0),
+                )
+                .await
+                .map_err(|_| SshShellError::Transport)?
+                .map_err(|_| SshShellError::Transport),
+                Err(TryRecvError::Disconnected) => break,
+                Err(TryRecvError::Empty) => Ok(()),
+            };
+            command_result?;
+            match timeout(Duration::from_millis(8), channel.wait()).await {
+                Ok(Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. })) => {
+                    if truncated {
+                        match events.try_send(SshShellEvent::OutputTruncated) {
+                            Ok(()) => truncated = false,
+                            Err(TrySendError::Full(_)) => continue,
+                            Err(TrySendError::Disconnected(_)) => break,
+                        }
+                    }
+                    match events.try_send(SshShellEvent::Output(data.to_vec())) {
+                        Ok(()) => {}
+                        Err(TrySendError::Full(_)) => truncated = true,
+                        Err(TrySendError::Disconnected(_)) => break,
+                    }
+                }
+                Ok(Some(ChannelMsg::ExitStatus { exit_status })) => {
+                    status = i32::try_from(exit_status).ok();
+                }
+                Ok(Some(ChannelMsg::Close)) | Ok(None) => break,
+                _ => {}
+            }
+        }
+        let _ = timeout(Duration::from_secs(1), channel.eof()).await;
+        let _ = timeout(Duration::from_secs(1), channel.close()).await;
+        Ok(status)
+    });
+    match result {
+        Ok(status) => send_lifecycle_event(&events, SshShellEvent::Exited { status }, &shutdown),
+        Err(error) => send_lifecycle_event(&events, SshShellEvent::Failed(error), &shutdown),
+    }
 }
 
 #[cfg(test)]

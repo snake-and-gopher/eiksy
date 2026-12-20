@@ -43,6 +43,7 @@ cat >"$KRB5_CONFIG_FILE" <<EOF
  dns_lookup_kdc = false
  dns_lookup_realm = false
  rdns = false
+ dns_canonicalize_hostname = false
  forwardable = true
  ticket_lifetime = 10h
 
@@ -82,8 +83,9 @@ kadmin.local -r "$REALM" -q "addprinc -pw $CLIENT_PASSWORD $CLIENT@$REALM"
 # GitHub-hosted runner accounts are password-locked by default; unlock the
 # account for GSSAPI auth. PasswordAuthentication remains disabled in sshd.
 sudo passwd -d "$CLIENT" >/dev/null
-SERVICE_HOSTNAME="$(hostname -f)"
-# Resolve the canonical Kerberos service name to the loopback SSH endpoint.
+SERVICE_HOSTNAME="sshd.eiksy.test"
+# Use a deterministic service principal independent of runner DNS aliases.
+# Resolve it to the loopback SSH endpoint.
 echo "127.0.0.1 $SERVICE_HOSTNAME" | sudo tee -a /etc/hosts >/dev/null
 kadmin.local -r "$REALM" -q "addprinc -randkey host/$SERVICE_HOSTNAME@$REALM"
 kadmin.local -r "$REALM" -q "ktadd -k $SERVICE_KEYTAB host/$SERVICE_HOSTNAME@$REALM"
@@ -118,12 +120,23 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication no
 GSSAPIAuthentication yes
+# This isolated fixture has a single dedicated service key in its keytab.
+# Do not derive an acceptor SPN from the CI runner hostname or reverse DNS.
+GSSAPIStrictAcceptorCheck no
 GSSAPICleanupCredentials no
+Subsystem sftp internal-sftp
+AllowTcpForwarding yes
 PermitRootLogin no
 AllowUsers $CLIENT
 LogLevel DEBUG3
 EOF
 
+# The live test deliberately aborts two unauthenticated connections to check
+# host-key rejection. Disable per-source penalties only on the isolated test
+# server, and only on OpenSSH versions that expose this option.
+if sudo /usr/sbin/sshd -T -f "$SSHD_CONFIG" | grep -qi '^persourcepenalties '; then
+  echo "PerSourcePenalties no" >>"$SSHD_CONFIG"
+fi
 sudo /usr/sbin/sshd -t -f "$SSHD_CONFIG"
 sudo env KRB5_CONFIG="$KRB5_CONFIG_FILE" KRB5_KTNAME="FILE:$SERVICE_KEYTAB" \
   /usr/sbin/sshd -D -e -f "$SSHD_CONFIG" >"$TMP_ROOT/sshd.log" 2>&1 &
@@ -149,6 +162,15 @@ EIKSY_GSSAPI_SSH_HOST_KEY="$HOST_KEY_PUBLIC" \
 EIKSY_GSSAPI_SSH_PORT=2222 \
 cargo test -p eiksy-gssapi-spike --test linux_kerberos_ssh_e2e -- --ignored --nocapture
 TEST_STATUS=$?
+if [[ "$TEST_STATUS" -eq 0 ]]; then
+  EIKSY_GSSAPI_SSH_E2E=1 \
+  EIKSY_GSSAPI_SSH_HOST="$SERVICE_HOSTNAME" \
+  EIKSY_GSSAPI_SSH_USER="$CLIENT" \
+  EIKSY_GSSAPI_SSH_HOST_KEY="$HOST_KEY_PUBLIC" \
+  EIKSY_GSSAPI_SSH_PORT=2222 \
+  cargo test -p eiksy-core --test kerberos_runtime -- --ignored --nocapture
+  TEST_STATUS=$?
+fi
 set -e
 
 echo "OpenSSH debug log:" >&2

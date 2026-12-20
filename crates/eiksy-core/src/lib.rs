@@ -11,6 +11,8 @@ pub mod sftp;
 pub mod ssh_auth;
 pub mod ssh_config;
 pub mod ssh_connection;
+#[cfg(any(target_os = "linux", windows))]
+mod ssh_gssapi;
 pub mod ssh_profiles;
 pub mod ssh_shell;
 pub mod ssh_transport;

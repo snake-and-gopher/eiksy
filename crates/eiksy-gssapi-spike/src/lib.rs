@@ -1,14 +1,10 @@
-//! Compile-time probe for the GSSAPI extension point exposed by russh.
+//! Platform credential providers for the russh GSSAPI authentication hook.
 //!
-//! This crate contains experimental platform providers and is not used by the
-//! production SSH transport. Its purpose is to pin and validate the GSSAPI API
-//! contract before any provider is integrated into the core.
+//! Linux GSSAPI and Windows SSPI share an explicit Kerberos mechanism contract.
 
 /// A platform authenticator must implement russh's GSSAPI state-machine hook.
 ///
-/// Keeping this bound in a standalone crate prevents experimental SSH
-/// dependencies from leaking into the production core before the transport
-/// migration is approved.
+/// Keep the platform-provider contract independent of the core runtime.
 pub fn require_gssapi_authenticator<T: russh::GssapiAuthenticator>() {}
 
 pub mod provider;
@@ -20,3 +16,9 @@ pub use provider::{GssapiProviderError, PlatformGssapiProvider, RusshGssapiAuthe
 
 #[cfg(target_os = "linux")]
 pub use linux::LinuxGssapiProvider;
+
+#[cfg(windows)]
+mod windows;
+
+#[cfg(windows)]
+pub use windows::WindowsGssapiProvider;

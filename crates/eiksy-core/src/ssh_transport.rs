@@ -65,6 +65,7 @@ pub enum SshTransportError {
     AuthenticationFailed,
     InvalidCredentialEncoding,
     InvalidTimeout,
+    GssapiUnavailable,
     ProxyJumpRequiresConnectionService,
 }
 
@@ -102,6 +103,9 @@ impl fmt::Display for SshTransportError {
             Self::AuthenticationFailed => write!(f, "SSH authentication failed"),
             Self::InvalidCredentialEncoding => {
                 write!(f, "SSH credentials must contain valid UTF-8 text")
+            }
+            Self::GssapiUnavailable => {
+                write!(f, "Kerberos authentication is unavailable on this platform")
             }
             Self::InvalidTimeout => write!(f, "SSH timeouts must be greater than zero"),
             Self::ProxyJumpRequiresConnectionService => write!(
@@ -173,6 +177,18 @@ impl KnownHostsStore {
         let (key, key_type) = session
             .host_key()
             .ok_or(SshTransportError::HostKeyVerificationFailed)?;
+        self.verify_key(host, port, key, key_type, fingerprint(session)?)
+    }
+
+    pub(crate) fn verify_key(
+        &self,
+        host: &str,
+        port: u16,
+        key: &[u8],
+        key_type: HostKeyType,
+        fingerprint: String,
+    ) -> Result<(), SshTransportError> {
+        let session = Session::new().map_err(|_| SshTransportError::KnownHostsUnavailable)?;
         let mut known_hosts = session
             .known_hosts()
             .map_err(|_| SshTransportError::KnownHostsUnavailable)?;
@@ -180,9 +196,7 @@ impl KnownHostsStore {
 
         match known_hosts.check_port(host, port, key) {
             CheckResult::Match => Ok(()),
-            CheckResult::Mismatch => Err(SshTransportError::HostKeyChanged {
-                fingerprint: fingerprint(session)?,
-            }),
+            CheckResult::Mismatch => Err(SshTransportError::HostKeyChanged { fingerprint }),
             CheckResult::Failure => Err(SshTransportError::KnownHostsUnavailable),
             CheckResult::NotFound => {
                 let observation = HostKeyObservation {
@@ -190,7 +204,7 @@ impl KnownHostsStore {
                     port,
                     key: key.to_vec(),
                     key_type,
-                    fingerprint: fingerprint(session)?,
+                    fingerprint,
                 };
                 Err(SshTransportError::HostKeyTrustRequired(observation))
             }
@@ -249,9 +263,15 @@ fn set_private_file_permissions(_path: &Path) -> Result<(), SshTransportError> {
     Ok(())
 }
 
-/// An authenticated SSH connection. It owns the socket and libssh2 session.
+enum SessionBackend {
+    Libssh2(Session),
+    #[cfg(any(target_os = "linux", windows))]
+    Gssapi(crate::ssh_gssapi::GssapiSession),
+}
+
+/// An authenticated SSH connection with its transport and upstream jump guards.
 pub struct AuthenticatedSshSession {
-    session: Session,
+    backend: SessionBackend,
     host: String,
     port: u16,
     // Keeping jump guards here keeps every upstream session alive for the final connection.
@@ -259,8 +279,21 @@ pub struct AuthenticatedSshSession {
 }
 
 impl AuthenticatedSshSession {
-    pub fn session(&self) -> &Session {
-        &self.session
+    /// The legacy transport, if this connection uses libssh2.
+    pub fn session(&self) -> Option<&Session> {
+        match &self.backend {
+            SessionBackend::Libssh2(session) => Some(session),
+            #[cfg(any(target_os = "linux", windows))]
+            SessionBackend::Gssapi(_) => None,
+        }
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(crate) fn gssapi(&self) -> Option<&crate::ssh_gssapi::GssapiSession> {
+        match &self.backend {
+            SessionBackend::Libssh2(_) => None,
+            SessionBackend::Gssapi(session) => Some(session),
+        }
     }
 
     pub fn host(&self) -> &str {
@@ -369,6 +402,27 @@ impl SshTransport {
         }
 
         let host = profile.host.trim_start_matches('[').trim_end_matches(']');
+        if matches!(authentication, ResolvedSshAuthentication::Gssapi) {
+            #[cfg(any(target_os = "linux", windows))]
+            {
+                let session = crate::ssh_gssapi::GssapiSession::connect(
+                    stream,
+                    host,
+                    profile.port,
+                    &profile.username,
+                    known_hosts,
+                    io_timeout,
+                )?;
+                return Ok(AuthenticatedSshSession {
+                    backend: SessionBackend::Gssapi(session),
+                    host: host.to_owned(),
+                    port: profile.port,
+                    tunnels: Vec::new(),
+                });
+            }
+            #[cfg(not(any(target_os = "linux", windows)))]
+            return Err(SshTransportError::GssapiUnavailable);
+        }
         stream
             .set_read_timeout(Some(io_timeout))
             .and_then(|_| stream.set_write_timeout(Some(io_timeout)))
@@ -390,7 +444,7 @@ impl SshTransport {
         }
 
         Ok(AuthenticatedSshSession {
-            session,
+            backend: SessionBackend::Libssh2(session),
             host: host.to_owned(),
             port: profile.port,
             tunnels: Vec::new(),
@@ -402,16 +456,14 @@ fn validate_authentication_mode(
     method: SshAuthenticationMethod,
     authentication: &ResolvedSshAuthentication,
 ) -> Result<(), SshTransportError> {
-    if matches!(
-        (method, authentication),
-        (
-            SshAuthenticationMethod::Gssapi,
-            ResolvedSshAuthentication::Gssapi
-        )
-    ) {
-        return Err(SshTransportError::InvalidProfile(
-            "GSSAPI requires a dedicated SSH transport",
-        ));
+    if method == SshAuthenticationMethod::Gssapi
+        && matches!(authentication, ResolvedSshAuthentication::Gssapi)
+    {
+        return if cfg!(any(target_os = "linux", windows)) {
+            Ok(())
+        } else {
+            Err(SshTransportError::GssapiUnavailable)
+        };
     }
     let matches = matches!(
         (method, authentication),
@@ -442,9 +494,7 @@ fn authenticate(
 ) -> Result<(), SshTransportError> {
     match authentication {
         ResolvedSshAuthentication::Gssapi => {
-            return Err(SshTransportError::InvalidProfile(
-                "GSSAPI requires a dedicated SSH transport",
-            ));
+            return Err(SshTransportError::GssapiUnavailable);
         }
         ResolvedSshAuthentication::Agent => session.userauth_agent(username),
         ResolvedSshAuthentication::Password { .. } => {

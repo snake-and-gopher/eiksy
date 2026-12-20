@@ -37,8 +37,8 @@ impl std::fmt::Display for GssapiProviderError {
 impl std::error::Error for GssapiProviderError {}
 
 impl From<SendError> for GssapiProviderError {
-    fn from(error: SendError) -> Self {
-        Self::Transport(format!("{error:?}"))
+    fn from(_error: SendError) -> Self {
+        Self::Transport("GSSAPI transport send failed".to_owned())
     }
 }
 

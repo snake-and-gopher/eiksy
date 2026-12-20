@@ -79,6 +79,9 @@ export KRB5_KDC_PROFILE="$KDC_CONFIG_FILE"
 
 kdb5_util create -s -P "ci-only-master-password" -r "$REALM"
 kadmin.local -r "$REALM" -q "addprinc -pw $CLIENT_PASSWORD $CLIENT@$REALM"
+# GitHub-hosted runner accounts are password-locked by default; unlock the
+# account for GSSAPI auth. PasswordAuthentication remains disabled in sshd.
+sudo passwd -d "$CLIENT" >/dev/null
 kadmin.local -r "$REALM" -q "addprinc -randkey host/localhost@$REALM"
 kadmin.local -r "$REALM" -q "ktadd -k $SERVICE_KEYTAB host/localhost@$REALM"
 chmod 600 "$SERVICE_KEYTAB"

@@ -83,6 +83,8 @@ kadmin.local -r "$REALM" -q "addprinc -pw $CLIENT_PASSWORD $CLIENT@$REALM"
 # account for GSSAPI auth. PasswordAuthentication remains disabled in sshd.
 sudo passwd -d "$CLIENT" >/dev/null
 SERVICE_HOSTNAME="$(hostname -f)"
+# Resolve the canonical Kerberos service name to the loopback SSH endpoint.
+echo "127.0.0.1 $SERVICE_HOSTNAME" | sudo tee -a /etc/hosts >/dev/null
 kadmin.local -r "$REALM" -q "addprinc -randkey host/$SERVICE_HOSTNAME@$REALM"
 kadmin.local -r "$REALM" -q "ktadd -k $SERVICE_KEYTAB host/$SERVICE_HOSTNAME@$REALM"
 chmod 600 "$SERVICE_KEYTAB"
@@ -141,7 +143,7 @@ done
 
 set +e
 EIKSY_GSSAPI_SSH_E2E=1 \
-EIKSY_GSSAPI_SSH_HOST=localhost \
+EIKSY_GSSAPI_SSH_HOST="$SERVICE_HOSTNAME" \
 EIKSY_GSSAPI_SSH_USER="$CLIENT" \
 EIKSY_GSSAPI_SSH_HOST_KEY="$HOST_KEY_PUBLIC" \
 EIKSY_GSSAPI_SSH_PORT=2222 \

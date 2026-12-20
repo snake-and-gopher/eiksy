@@ -319,7 +319,9 @@ mod tests {
     fn gssapi_uses_os_credentials_without_opening_secret_store() {
         let directory = temp_dir();
         let storage = SecureStorageManager::new(&directory, TestKeyring::default());
-        let resolved = resolve_ssh_authentication(&profile(SshAuthenticationMethod::Gssapi), &storage).unwrap();
+        let resolved =
+            resolve_ssh_authentication(&profile(SshAuthenticationMethod::Gssapi), &storage)
+                .unwrap();
         assert!(matches!(resolved, ResolvedSshAuthentication::Gssapi));
         assert!(!directory.exists());
     }

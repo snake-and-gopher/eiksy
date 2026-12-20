@@ -8,6 +8,7 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 
+pub(crate) const AUTH_OVERRIDE: &str = "ssh.authentication_override";
 pub const PROXY_JUMP_OPTION: &str = "ssh.proxy_jump";
 pub const CONFIG_MANAGED_OPTION: &str = "ssh.config_managed";
 
@@ -121,6 +122,24 @@ pub fn merge_imported_profiles(
             }
             continue;
         }
+        // Older documents have no override flag. Only follow config changes
+        // when the method still matches the previous import.
+        let previous_default = if current
+            .options
+            .get("ssh.gssapi_authentication")
+            .is_some_and(|v| v == "true")
+        {
+            SshAuthenticationMethod::Gssapi
+        } else {
+            SshAuthenticationMethod::Agent
+        };
+        if !has_secrets && !current.options.contains_key(AUTH_OVERRIDE) {
+            if current.authentication_method == previous_default {
+                current.authentication_method = incoming.authentication_method;
+            } else {
+                current.options.insert(AUTH_OVERRIDE.into(), "true".into());
+            }
+        }
         current.host = incoming.host;
         current.port = incoming.port;
         current.username = incoming.username;
@@ -205,6 +224,30 @@ mod tests {
                 .insert(PROXY_JUMP_OPTION.to_owned(), jump.to_owned());
         }
         profile
+    }
+
+    #[test]
+    fn refresh_tracks_kerberos_unless_authentication_was_selected_manually() {
+        let initial = import_openssh_profiles("Host prod");
+        let enabled = import_openssh_profiles("Host prod\n GSSAPIAuthentication yes");
+        let (updated, _) = merge_imported_profiles(&initial, enabled.clone());
+        assert_eq!(
+            updated[0].authentication_method,
+            SshAuthenticationMethod::Gssapi
+        );
+        let (mut reverted, _) = merge_imported_profiles(&updated, initial);
+        assert_eq!(
+            reverted[0].authentication_method,
+            SshAuthenticationMethod::Agent
+        );
+        reverted[0]
+            .options
+            .insert(AUTH_OVERRIDE.into(), "true".into());
+        let (manual, _) = merge_imported_profiles(&reverted, enabled);
+        assert_eq!(
+            manual[0].authentication_method,
+            SshAuthenticationMethod::Agent
+        );
     }
 
     #[test]

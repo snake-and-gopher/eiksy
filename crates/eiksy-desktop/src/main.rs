@@ -117,14 +117,14 @@ async fn profile_save(
     port: u16,
     username: String,
     jump: Option<String>,
-) -> Result<Value> {
+) -> Result<String> {
     work(&state, move |d| {
         if let Some(id) = id.as_ref() {
             if d.tabs.values().any(|(profile, _)| profile == id) {
                 return Err("close active profile tabs before editing".into());
             }
         }
-        save_profile(
+        let saved_id = save_profile(
             &mut d.app.workspace,
             id.as_deref(),
             name,
@@ -135,7 +135,7 @@ async fn profile_save(
         )
         .map_err(msg)?;
         d.pending_host = None;
-        Ok(status(d))
+        Ok(saved_id)
     })
     .await
 }

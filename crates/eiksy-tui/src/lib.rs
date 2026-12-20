@@ -8,11 +8,10 @@ pub mod ssh_terminal;
 
 use std::{
     collections::BTreeMap,
-    env,
     error::Error,
     fs,
-    io::{self, Read, Write},
-    path::{Path, PathBuf},
+    io::{self, Write},
+    path::Path,
     time::Duration,
 };
 
@@ -239,9 +238,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             MenuAction::DeleteProfile(index) => {
                 if let Some(profile) = profiles.get(index) {
                     if confirm_delete(&profile.name)? {
-                        profiles.remove(index);
-                        persist_profiles(&profiles, &mut workspace)?;
-                        println!("SSH profile deleted.");
+                        match eiksy_core::app::delete_profile(&mut workspace, &profile.id) {
+                            Ok(()) => {
+                                profiles = workspace.document().sessions.clone();
+                                println!("SSH profile deleted.");
+                            }
+                            Err(error) => eprintln!("Delete profile: {error}"),
+                        }
                     }
                 }
                 wait_for_enter()?;

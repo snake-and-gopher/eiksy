@@ -134,6 +134,14 @@ pub fn save_profile_authentication<K: MasterKeyProvider + Clone>(
             profile.authentication_method = SshAuthenticationMethod::PrivateKey;
         }
     }
+    if profile
+        .options
+        .contains_key(crate::ssh_profiles::CONFIG_MANAGED_OPTION)
+    {
+        profile
+            .options
+            .insert(crate::ssh_profiles::AUTH_OVERRIDE.into(), "true".into());
+    }
     validate_ssh_profile(profile).map_err(ProfileCredentialError::Profile)?;
     let settings = workspace.document().settings.clone();
     workspace

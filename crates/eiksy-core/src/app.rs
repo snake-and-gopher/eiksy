@@ -248,6 +248,32 @@ mod tests {
     }
 
     #[test]
+    fn jump_profile_cannot_be_deleted_until_detached() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut workspace =
+            WorkspaceStore::create(temp.path(), vec![], Default::default()).unwrap();
+        let mut create = |name: &str, jump| {
+            save_profile(
+                &mut workspace,
+                None,
+                name.into(),
+                name.into(),
+                22,
+                "user".into(),
+                jump,
+            )
+            .unwrap()
+        };
+        let jump = create("gateway", None);
+        let target = create("target", Some(jump.clone()));
+        assert!(delete_profile(&mut workspace, &jump).is_err());
+        assert_eq!(workspace.document().sessions.len(), 2);
+        delete_profile(&mut workspace, &target).unwrap();
+        delete_profile(&mut workspace, &jump).unwrap();
+        assert!(workspace.document().sessions.is_empty());
+    }
+
+    #[test]
     fn edit_cannot_rebind_saved_credentials() {
         let temp = tempfile::tempdir().unwrap();
         let original = SessionProfile {

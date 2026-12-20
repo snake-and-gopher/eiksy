@@ -179,7 +179,7 @@ function makeAgentPanel(session:string|null) {
   function render(result:AgentResult) {
     transcript.replaceChildren();approvals.replaceChildren();
     for(const message of result.messages){const item=document.createElement('div');item.className='message '+message.role;const label=document.createElement('strong');label.textContent=message.role;const text=document.createElement('pre');text.textContent=message.text;item.append(label,text);transcript.append(item);}
-    if(result.last_result){const out=document.createElement('pre');out.className='output';out.textContent='Local command result • exit '+String(result.last_result.status)+(result.last_result.truncated?' • truncated':'')+'\n'+result.last_result.stdout+'\n'+result.last_result.stderr;transcript.append(out);}
+    if(result.last_result){const out=document.createElement('pre');out.className='output';out.textContent='SSH command result • exit '+String(result.last_result.status)+(result.last_result.truncated?' • truncated':'')+'\n'+result.last_result.stdout+'\n'+result.last_result.stderr;transcript.append(out);}
     if(result.pending&&session){const pending=result.pending;const desc=document.createElement('pre');desc.textContent=pending.target_label+'\n'+pending.command;approvals.append(desc);for(const [label,decision] of [['Allow once','allow'],['Always for this chat','always'],['Deny','deny']])approvals.append(button(label,async()=>{approvals.replaceChildren();const answer=await invoke<AgentResult>('ai_decide',{session,id:pending.id,decision});render(answer);}));}
     transcript.scrollTop=transcript.scrollHeight;
   }

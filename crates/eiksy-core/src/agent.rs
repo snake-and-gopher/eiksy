@@ -276,6 +276,9 @@ impl Agent {
         self.loaded_scope = None;
     }
     fn push(&mut self, role: &str, text: String) {
+        if role == "user" {
+            self.last_result = None;
+        }
         let text = truncate(&text, MAX_MESSAGE);
         self.messages.push_back(Message {
             role: role.into(),
@@ -729,6 +732,21 @@ mod tests {
         }
         .validate()
         .is_ok());
+    }
+    #[test]
+    fn next_turn_does_not_replay_previous_command_output() {
+        let mut agent = Agent {
+            last_result: Some(CommandResult {
+                status: Some(0),
+                stdout: "previous result".into(),
+                stderr: String::new(),
+                truncated: false,
+            }),
+            ..Default::default()
+        };
+        agent.push("user", "continue".into());
+        agent.push("assistant", "Operation denied by user.".into());
+        assert!(agent.snapshot().last_result.is_none());
     }
     #[test]
     fn clearing_chat_invalidates_approval() {

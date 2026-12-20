@@ -86,7 +86,6 @@ chmod 600 "$SERVICE_KEYTAB"
 krb5kdc -n >"$TMP_ROOT/kdc.log" 2>&1 &
 KDC_PID=$!
 
-# Wait for the local KDC to become ready and acquire a real client TGT.
 for attempt in $(seq 1 30); do
   if printf '%s\n' "$CLIENT_PASSWORD" | kinit "$CLIENT@$REALM" >/dev/null 2>&1; then
     break
@@ -116,7 +115,7 @@ GSSAPIAuthentication yes
 GSSAPICleanupCredentials no
 PermitRootLogin no
 AllowUsers $CLIENT
-LogLevel VERBOSE
+LogLevel DEBUG3
 EOF
 
 sudo /usr/sbin/sshd -t -f "$SSHD_CONFIG"
@@ -136,9 +135,18 @@ for attempt in $(seq 1 30); do
   sleep 1
 done
 
+set +e
 EIKSY_GSSAPI_SSH_E2E=1 \
 EIKSY_GSSAPI_SSH_HOST=localhost \
 EIKSY_GSSAPI_SSH_USER="$CLIENT" \
 EIKSY_GSSAPI_SSH_HOST_KEY="$HOST_KEY_PUBLIC" \
 EIKSY_GSSAPI_SSH_PORT=2222 \
 cargo test -p eiksy-gssapi-spike --test linux_kerberos_ssh_e2e -- --ignored --nocapture
+TEST_STATUS=$?
+set -e
+
+echo "OpenSSH debug log:" >&2
+cat "$TMP_ROOT/sshd.log" >&2 || true
+echo "Kerberos KDC log:" >&2
+cat "$TMP_ROOT/kdc.log" >&2 || true
+exit "$TEST_STATUS"

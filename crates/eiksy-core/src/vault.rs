@@ -167,7 +167,10 @@ impl SecureStorageManager<crate::master_password::PasswordKeyring> {
             || self.key_provider.needs_upgrade()?)
     }
 
-    pub fn unlock_with_password(&mut self, password: Zeroizing<Vec<u8>>) -> Result<(), SecureStorageManagerError> {
+    pub fn unlock_with_password(
+        &mut self,
+        password: Zeroizing<Vec<u8>>,
+    ) -> Result<(), SecureStorageManagerError> {
         self.key_provider.set_password(password)?;
         let result = (|| {
             if self.state() == SecureStorageState::Uninitialized {
@@ -179,7 +182,9 @@ impl SecureStorageManager<crate::master_password::PasswordKeyring> {
             }
         })();
         self.key_provider.clear();
-        if result.is_err() { self.lock(); }
+        if result.is_err() {
+            self.lock();
+        }
         result
     }
 }

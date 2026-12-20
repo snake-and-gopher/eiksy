@@ -1,10 +1,10 @@
 //! Console presentation for the shared profile credential service.
 use eiksy_core::{
+    master_password::PasswordKeyring,
     persistence::WorkspaceStore,
     profile_credentials::{
         save_profile_authentication, ProfileAuthenticationInput, MAX_CREDENTIAL_BYTES,
     },
-    master_password::PasswordKeyring,
     sessions::{SessionProfile, SshAuthenticationMethod},
     vault::{SecureStorageManager, SecureStorageState},
 };
@@ -42,7 +42,11 @@ pub(super) fn toggle_storage(
         println!("Secure storage locked. Existing SSH connections remain connected.");
     } else {
         let setup = storage.password_setup_required()?;
-        let password = prompt_secret(if setup { "Create master password (min 8 bytes): " } else { "Master password: " })?;
+        let password = prompt_secret(if setup {
+            "Create master password (min 8 bytes): "
+        } else {
+            "Master password: "
+        })?;
         if setup && prompt_secret("Confirm master password: ")?.as_slice() != password.as_slice() {
             return Err(io::Error::other("master passwords differ").into());
         }

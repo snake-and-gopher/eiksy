@@ -22,16 +22,13 @@ use crossterm::{
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use eiksy_core::{
+    master_password::PasswordKeyring,
     persistence::WorkspaceStore,
     runtime_host::RuntimeSessionHost,
     runtime_sessions::{RuntimeSessionManager, RuntimeSessionProtocol, RuntimeSessionState},
-    master_password::PasswordKeyring,
     sessions::{HistoryEntry, SessionProfile},
     ssh_connection::{connect_ssh_profile, SshConnectionError},
-    ssh_profiles::{
-        resolve_ssh_route, CONFIG_MANAGED_OPTION,
-        PROXY_JUMP_OPTION,
-    },
+    ssh_profiles::{resolve_ssh_route, CONFIG_MANAGED_OPTION, PROXY_JUMP_OPTION},
     ssh_shell::TerminalSize,
     ssh_transport::{AuthenticatedSshSession, KnownHostsStore, SshTransportError},
     vault::{SecureStorageManager, SecureStorageState},

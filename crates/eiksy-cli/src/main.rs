@@ -20,6 +20,9 @@ fn main() -> ExitCode {
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => { eprintln!("eiksy-cli: {error}"); ExitCode::FAILURE }
+        Err(error) => {
+            eprintln!("eiksy-cli: {error}");
+            ExitCode::FAILURE
+        }
     }
 }

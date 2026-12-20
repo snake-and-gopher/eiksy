@@ -118,24 +118,20 @@ impl GssapiSession {
             rejection: Arc::clone(&rejection),
         };
         let result = runtime.block_on(async {
-            let stream = tokio::net::TcpStream::from_std(stream)
-                .map_err(|_| SshTransportError::Network)?;
+            let stream =
+                tokio::net::TcpStream::from_std(stream).map_err(|_| SshTransportError::Network)?;
             let config = Arc::new(client::Config::default());
-            let mut handle = match timeout(
-                io_timeout,
-                client::connect_stream(config, stream, handler),
-            )
-            .await
-            {
-                Ok(Ok(handle)) => handle,
-                _ => {
-                    return Err(rejection
-                        .lock()
-                        .ok()
-                        .and_then(|mut error| error.take())
-                        .unwrap_or(SshTransportError::Handshake));
-                }
-            };
+            let mut handle =
+                match timeout(io_timeout, client::connect_stream(config, stream, handler)).await {
+                    Ok(Ok(handle)) => handle,
+                    _ => {
+                        return Err(rejection
+                            .lock()
+                            .ok()
+                            .and_then(|mut error| error.take())
+                            .unwrap_or(SshTransportError::Handshake));
+                    }
+                };
 
             // Do not acquire Kerberos credentials until the server key is pinned.
             let provider = NativeGssapiProvider::new(host)

@@ -42,7 +42,10 @@ fn service_name(host: &str) -> Result<Vec<u16>, GssapiProviderError> {
     {
         return Err(failed());
     }
-    Ok(format!("host/{host}").encode_utf16().chain(Some(0)).collect())
+    Ok(format!("host/{host}")
+        .encode_utf16()
+        .chain(Some(0))
+        .collect())
 }
 
 fn invalid_handle() -> SecHandle {

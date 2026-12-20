@@ -190,9 +190,7 @@ impl SftpClient {
                 });
             }
         };
-        let file = sftp
-            .open(validate_path(path)?)
-            .map_err(|_| SftpError::Io)?;
+        let file = sftp.open(validate_path(path)?).map_err(|_| SftpError::Io)?;
         let mut bytes = Vec::new();
         file.take(MAX_FILE_BYTES as u64 + 1)
             .read_to_end(&mut bytes)
@@ -283,9 +281,12 @@ impl SftpClient {
         match &self.backend {
             SftpBackend::Libssh2(sftp) => sftp.rmdir(validated).map_err(|_| SftpError::Io),
             #[cfg(any(target_os = "linux", windows))]
-            SftpBackend::Gssapi(sftp) => {
-                sftp.run(async { sftp.session.remove_dir(path).await.map_err(|_| SftpError::Io) })
-            }
+            SftpBackend::Gssapi(sftp) => sftp.run(async {
+                sftp.session
+                    .remove_dir(path)
+                    .await
+                    .map_err(|_| SftpError::Io)
+            }),
         }
     }
     pub fn rename(&self, source: &str, destination: &str) -> Result<(), SftpError> {

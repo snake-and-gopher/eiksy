@@ -53,12 +53,12 @@ fn kerberos_core_shell_sftp_and_proxyjump() {
         ..SessionProfile::default()
     };
     let auth = ResolvedSshAuthentication::Gssapi;
-    let observation =
-        match SshTransport::connect(&profile, &auth, &known_hosts, duration, duration) {
-            Err(SshTransportError::HostKeyTrustRequired(observation)) => observation,
-            Err(error) => panic!("unknown host must require approval: {error}"),
-            Ok(_) => panic!("unknown host must not be authenticated"),
-        };
+    let observation = match SshTransport::connect(&profile, &auth, &known_hosts, duration, duration)
+    {
+        Err(SshTransportError::HostKeyTrustRequired(observation)) => observation,
+        Err(error) => panic!("unknown host must require approval: {error}"),
+        Ok(_) => panic!("unknown host must not be authenticated"),
+    };
     let host_entry = if profile.port == 22 {
         profile.host.clone()
     } else {
@@ -84,7 +84,10 @@ fn kerberos_core_shell_sftp_and_proxyjump() {
     let changed_path = directory.path().join("changed_known_hosts");
     std::fs::write(
         &changed_path,
-        format!("{host_entry} {key_type} {}\n", STANDARD.encode(different_key)),
+        format!(
+            "{host_entry} {key_type} {}\n",
+            STANDARD.encode(different_key)
+        ),
     )
     .unwrap();
     assert!(matches!(

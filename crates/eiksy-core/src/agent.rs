@@ -32,6 +32,10 @@ pub struct ProviderConfig {
     pub model: String,
     pub cloud: bool,
 }
+fn is_local_provider(url: &Url) -> bool {
+    matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+}
+
 impl ProviderConfig {
     fn url(&self, resource: &str) -> Result<Url> {
         let base = Url::parse(&self.endpoint).map_err(|_| "invalid provider endpoint")?;
@@ -42,7 +46,7 @@ impl ProviderConfig {
         {
             return Err("provider endpoint cannot contain credentials, query or fragment".into());
         }
-        let loopback = matches!(base.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+        let loopback = is_local_provider(&base);
         if (!self.cloud && !loopback)
             || !(base.scheme() == "https" || (loopback && base.scheme() == "http"))
         {
@@ -323,13 +327,19 @@ impl Agent {
             body["tools"] = json!([{"type":"function","function":{"name":"propose_command","description":"Propose one command for explicit user review","parameters":{"type":"object","additionalProperties":false,"properties":{"program":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["program","args"]}}}]);
             body["tool_choice"] = json!("auto");
         }
-        let client = Client::builder()
+        let url = config.url("chat/completions")?;
+        let mut builder = Client::builder();
+        // Keep loopback prompts and tokens on the local machine.
+        if is_local_provider(&url) {
+            builder = builder.no_proxy();
+        }
+        let client = builder
             .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|_| "provider client unavailable")?;
-        let mut request = client.post(config.url("chat/completions")?).json(&body);
+        let mut request = client.post(url).json(&body);
         if !token.is_empty() {
             request =
                 request.bearer_auth(std::str::from_utf8(&token).map_err(|_| "invalid token")?);
@@ -710,6 +720,23 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+    #[test]
+    fn only_local_endpoints_skip_system_proxies() {
+        for host in ["localhost", "127.0.0.1", "[::1]"] {
+            assert!(is_local_provider(
+                &Url::parse(&format!("http://{host}:11434/v1")).unwrap()
+            ));
+        }
+        for host in [
+            "localhost.example.org",
+            "127.0.0.1.example.org",
+            "example.org",
+        ] {
+            assert!(!is_local_provider(
+                &Url::parse(&format!("https://{host}/v1")).unwrap()
+            ));
+        }
     }
     #[test]
     fn provider_rejects_insecure_cloud_and_embedded_credentials() {

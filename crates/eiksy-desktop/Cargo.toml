@@ -22,3 +22,4 @@ eiksy-core = { path = "../eiksy-core" }
 serde.workspace = true
 serde_json.workspace = true
 zeroize = "1.8"
+tempfile = "3"

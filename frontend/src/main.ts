@@ -9,7 +9,7 @@ type Overview = { profiles: Profile[]; storage: string; notice: string; setup?: 
 type Connect = {session?:string; profile?:string; mode?:string; trust?:{host:string;port:number;fingerprint:string};denied?:boolean;warning?:string};
 type AgentResult = {messages:{role:string;text:string}[];pending?:{id:string;command:string;target_label:string};audit:{target:string;operation_hash:string;outcome:string}[];last_result?:{status:number;stdout:string;stderr:string;truncated:boolean}};
 type ShellEvent = {kind:string;bytes?:number[];text?:string;status?:number;error?:string};
-type FileEvent = {kind:string;path?:string;entries?:{name:string;dir:boolean;size:number}[];remote?:string;bytes?:number[];message?:string};
+type FileEvent = {kind:string;path?:string;entries?:{name:string;dir:boolean;size:number}[];message?:string};
 type Tab = {id:string;profile:string;mode:string;panel:HTMLElement;terminal?:Terminal;fit?:FitAddon;path:string;closed:boolean;polling:boolean;cleanup?:()=>void;agent?:HTMLElement};
 declare global { interface Window { __TAURI__?: {core:{invoke:<T>(command:string,args?:Record<string,unknown>)=>Promise<T>}} } }
 const invoke = <T>(command:string,args:Record<string,unknown>={}) => {
@@ -33,6 +33,10 @@ function field(label:string,type='text',value=''):HTMLInputElement {
   const wrapper=document.createElement('label');wrapper.textContent=label;
   const input=document.createElement('input');input.type=type;input.value=value;wrapper.append(input);el('modal').append(wrapper);return input;
 }
+el<HTMLDialogElement>('modal').onclose=()=>{
+  const dialog=el<HTMLDialogElement>('modal');
+  if(!dialog.open)dialog.replaceChildren();
+};
 function modal(title:string):HTMLDialogElement {
   const dialog=el<HTMLDialogElement>('modal');dialog.replaceChildren();
   const h=document.createElement('h2');h.textContent=title;dialog.append(h);
@@ -40,9 +44,26 @@ function modal(title:string):HTMLDialogElement {
 }
 function modalButtons(dialog:HTMLDialogElement,label:string,action:()=>Promise<void>) {
   const footer=document.createElement('footer');
-  const submit=button(label,async()=>{submit.disabled=true;try{await action();dialog.close();dialog.replaceChildren();}catch(error){report(error);}finally{submit.disabled=false;}});
-  const cancel=button('Cancel',()=>{dialog.close();dialog.replaceChildren();});
-  footer.append(cancel,submit);dialog.append(footer);
+  const error=document.createElement('p');
+  error.setAttribute('role','alert');
+  error.hidden=true;
+  const cancel=button('Cancel',()=>dialog.close());
+  const submit=button(label,async()=>{
+    submit.disabled=cancel.disabled=true;
+    error.hidden=true;
+    try {
+      await action();
+      dialog.close();
+    } catch (reason) {
+      error.textContent=String(reason);
+      error.hidden=false;
+    } finally {
+      submit.disabled=cancel.disabled=false;
+    }
+  });
+  dialog.oncancel=event=>{if(submit.disabled)event.preventDefault();};
+  footer.append(cancel,submit);
+  dialog.append(error,footer);
 }
 async function refresh() {
   overview=await invoke<Overview>('overview');renderProfiles();
@@ -154,14 +175,22 @@ function openFiles(tab:Tab) {
   const load=async(p:string)=>{await invoke('sftp_list',{id:tab.id,path:p});};
   bar.append(path,button('Open',()=>load(path.value)),button('Up',()=>load(parentDirectory(tab.path))));
   const upload=document.createElement('input');upload.type='file';
-  upload.onchange=()=>{const f=upload.files?.[0];if(!f)return;if(f.size>16*1024*1024){status('File limit is 16 MiB');return;}const destination=join(tab.path,f.name);if(!confirm('Upload to '+destination+'? Existing file may be overwritten.'))return;void f.arrayBuffer().then(bytes=>invoke('sftp_upload',{id:tab.id,path:destination,bytes:Array.from(new Uint8Array(bytes))})).catch(report);};
+  upload.onchange=()=>{const f=upload.files?.[0];upload.value='';if(!f)return;if(f.size>16*1024*1024){status('File limit is 16 MiB');return;}const destination=join(tab.path,f.name);if(!confirm('Upload to '+destination+'? Existing file may be overwritten.'))return;void f.arrayBuffer().then(bytes=>invoke('sftp_upload',{id:tab.id,path:destination,bytes:Array.from(new Uint8Array(bytes))})).catch(report);};
   bar.append(upload);tab.panel.append(bar,list);void load('.').catch(report);
   const timer=window.setInterval(async()=>{if(tab.closed||tab.polling)return;tab.polling=true;try{
     const ev=await invoke<FileEvent|null>('sftp_poll',{id:tab.id});if(!ev)return;
     if(ev.kind==='directory'){tab.path=ev.path??'.';path.value=tab.path;list.replaceChildren();for(const entry of ev.entries??[]) {
       const name=entry.name;if(name==='.'||name==='..')continue;
-      const b=button((entry.dir?'📁 ':'')+name,()=>entry.dir?load(join(tab.path,name)):invoke('sftp_download',{id:tab.id,path:join(tab.path,name)}));b.className='file';list.append(b);
-    }}else if(ev.kind==='downloaded'&&ev.bytes){const url=URL.createObjectURL(new Blob([new Uint8Array(ev.bytes)]));const a=document.createElement('a');a.href=url;a.download=ev.remote?.split('/').pop()??'download';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);}
+      const remote=join(tab.path,name);
+      const b=button((entry.dir?'📁 ':'')+name,async()=>{
+        if(entry.dir)return load(remote);
+        if(!confirm('Download '+remote+' to Downloads? Existing files will be kept.'))return;
+        await invoke('sftp_download',{id:tab.id,path:remote});
+        status('Downloading '+name+'…');
+      });
+      b.className='file';
+      list.append(b);
+    }}else if(ev.kind==='downloaded')status('Saved to '+ev.path);
     else if(ev.kind==='uploaded'){status('File uploaded');await load(tab.path);}
     else if(ev.kind==='failed')status(ev.message??'SFTP failed');
   }catch(error){report(error);}finally{tab.polling=false;}},180);
@@ -190,5 +219,18 @@ el('chat').onclick=()=>{if(!chatPanel){chatPanel=makeAgentPanel(null);chatPanel.
 el('add').onclick=()=>editProfile(null);
 el('provider').onclick=()=>{const d=modal('AI provider');const endpoint=field('OpenAI-compatible base URL','text','http://127.0.0.1:11434/v1'),model=field('Model'),token=field('API token (optional)','password'),cloud=field('Allow HTTPS remote provider','checkbox');modalButtons(d,'Save provider',async()=>{try{await invoke('ai_config',{endpoint:endpoint.value,model:model.value,cloud:cloud.checked,token:token.value});}finally{token.value='';}status('AI provider saved.');});};
 el('vault').onclick=()=>{if(overview.storage==='unlocked'){void invoke('vault_lock').then(()=>{chatPanel?.remove();chatPanel=null;for(const tab of tabs.values()){tab.agent?.remove();tab.agent=undefined;}if(selected==='chat')showProfile(currentProfile);else renderTabs();return refresh();}).catch(report);return;}const d=modal('Secure storage');const password=field(overview.setup?'Create master password (minimum 8 bytes)':'Master password','password');const confirmation=overview.setup?field('Confirm master password','password'):null;modalButtons(d,'Unlock',async()=>{try{await invoke('vault_unlock',{password:password.value,confirmation:confirmation?.value??''});}finally{password.value='';if(confirmation)confirmation.value='';}await refresh();});};
-el('history').onclick=()=>{const d=modal('Connection history');for(const item of overview.history){const p=document.createElement('p');p.textContent=item.profile_name+' · '+new Date(Number(item.launched_at)*1000).toLocaleString();d.append(p);}d.append(button('Close',()=>d.close()));};
+el('history').onclick=()=>{
+  const d=modal('Connection history');
+  const list=document.createElement('div');
+  list.textContent='Loading…';
+  d.append(list,button('Close',()=>d.close()));
+  void invoke<Overview>('overview').then(({history})=>{
+    list.textContent=history.length?'':'No connections yet.';
+    for(const item of history.reverse()){
+      const p=document.createElement('p');
+      p.textContent=item.profile_name+' · '+new Date(Number(item.launched_at)*1000).toLocaleString();
+      list.append(p);
+    }
+  }).catch(error=>{list.textContent=String(error);});
+};
 showProfile(null);void refresh().catch(report);

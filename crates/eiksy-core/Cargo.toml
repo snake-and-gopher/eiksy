@@ -15,3 +15,9 @@ rand = "0.8"
 zeroize = "1.8"
 ssh2 = { version = "0.9.7", features = ["vendored-openssl"] }
 base64 = "0.22"
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+eiksy-gssapi-spike = { path = "../eiksy-gssapi-spike" }
+russh = { version = "0.66.2", default-features = false, features = ["ring"] }
+russh-sftp = "2.4"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "macros"] }

@@ -9,6 +9,8 @@ pub mod sessions;
 pub mod settings;
 pub mod sftp;
 pub mod ssh_auth;
+#[cfg(any(target_os = "linux", windows))]
+mod ssh_gssapi;
 pub mod ssh_config;
 pub mod ssh_connection;
 pub mod ssh_profiles;

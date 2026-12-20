@@ -1,7 +1,7 @@
 //! Convert imported OpenSSH entries into native profiles and resolve jump routes.
 //!
-//! Imported credentials are never copied. Authentication remains agent-backed
-//! until the user explicitly stores a credential in Eiksy secure storage.
+//! Imported credentials are never copied. An explicit GSSAPI setting selects
+//! Kerberos; otherwise new profiles use the agent.
 use crate::{
     sessions::{SessionProfile, SshAuthenticationMethod},
     ssh_config::{parse_openssh_config, SshConfigEntry},
@@ -80,7 +80,11 @@ fn profile_from_entry(entry: SshConfigEntry) -> SessionProfile {
         host,
         port: entry.port.unwrap_or(22),
         username: entry.username.unwrap_or_default(),
-        authentication_method: SshAuthenticationMethod::Agent,
+        authentication_method: if entry.gssapi_authentication == Some(true) {
+            SshAuthenticationMethod::Gssapi
+        } else {
+            SshAuthenticationMethod::Agent
+        },
         options,
         ..SessionProfile::default()
     }
@@ -184,6 +188,23 @@ mod tests {
             Some("~/.ssh/prod_key")
         );
         assert!(imported.secret_ref.is_none());
+    }
+
+    #[test]
+    fn explicit_gssapi_import_selects_kerberos_without_secrets() {
+        let profiles = import_openssh_profiles(
+            "Host kerberos\n HostName ssh.example.test\n User operator\n GSSAPIAuthentication yes\nHost agent\n GSSAPIAuthentication no\n",
+        );
+        assert_eq!(
+            profiles[0].authentication_method,
+            SshAuthenticationMethod::Gssapi
+        );
+        assert!(profiles[0].secret_ref.is_none());
+        assert!(profiles[0].private_key_passphrase_ref.is_none());
+        assert_eq!(
+            profiles[1].authentication_method,
+            SshAuthenticationMethod::Agent
+        );
     }
 
     #[test]

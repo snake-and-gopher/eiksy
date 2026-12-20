@@ -180,7 +180,24 @@ fn run_tunnel(
         }
     };
 
-    let session = upstream.session();
+    #[cfg(any(target_os = "linux", windows))]
+    if let Some(session) = upstream.gssapi() {
+        run_gssapi_tunnel(
+            session,
+            local,
+            destination_host,
+            destination_port,
+            io_timeout,
+            shutdown,
+            ready,
+        );
+        return;
+    }
+
+    let Some(session) = upstream.session() else {
+        let _ = ready.send(Err(ProxyJumpTunnelError::ForwardChannel));
+        return;
+    };
     session.set_timeout(io_timeout.as_millis().min(u32::MAX as u128) as u32);
     let mut channel = match session.channel_direct_tcpip(destination_host, destination_port, None) {
         Ok(channel) => channel,
@@ -292,4 +309,60 @@ fn run_tunnel(
     session.set_timeout(1_000);
     let _ = channel.close();
     let _ = local.shutdown(Shutdown::Both);
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn run_gssapi_tunnel(
+    session: &crate::ssh_gssapi::GssapiSession,
+    local: TcpStream,
+    destination_host: &str,
+    destination_port: u16,
+    io_timeout: Duration,
+    shutdown: Arc<AtomicBool>,
+    ready: mpsc::SyncSender<Result<(), ProxyJumpTunnelError>>,
+) {
+    use tokio::time::{sleep, timeout};
+
+    session.runtime.block_on(async {
+        let channel = match timeout(
+            io_timeout,
+            session.handle.channel_open_direct_tcpip(
+                destination_host,
+                u32::from(destination_port),
+                "127.0.0.1",
+                0,
+            ),
+        )
+        .await
+        {
+            Ok(Ok(channel)) => channel,
+            _ => {
+                let _ = ready.send(Err(ProxyJumpTunnelError::ForwardChannel));
+                return;
+            }
+        };
+        if local.set_nonblocking(true).is_err() {
+            let _ = ready.send(Err(ProxyJumpTunnelError::Forwarding));
+            return;
+        }
+        let mut local = match tokio::net::TcpStream::from_std(local) {
+            Ok(stream) => stream,
+            Err(_) => {
+                let _ = ready.send(Err(ProxyJumpTunnelError::Forwarding));
+                return;
+            }
+        };
+        if ready.send(Ok(())).is_err() {
+            return;
+        }
+        let mut remote = channel.into_stream();
+        tokio::select! {
+            _ = tokio::io::copy_bidirectional(&mut local, &mut remote) => {}
+            _ = async {
+                while !shutdown.load(Ordering::Acquire) {
+                    sleep(POLL_INTERVAL).await;
+                }
+            } => {}
+        }
+    });
 }

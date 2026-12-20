@@ -119,6 +119,8 @@ KbdInteractiveAuthentication no
 PubkeyAuthentication no
 GSSAPIAuthentication yes
 GSSAPICleanupCredentials no
+Subsystem sftp internal-sftp
+AllowTcpForwarding yes
 PermitRootLogin no
 AllowUsers $CLIENT
 LogLevel DEBUG3
@@ -149,6 +151,15 @@ EIKSY_GSSAPI_SSH_HOST_KEY="$HOST_KEY_PUBLIC" \
 EIKSY_GSSAPI_SSH_PORT=2222 \
 cargo test -p eiksy-gssapi-spike --test linux_kerberos_ssh_e2e -- --ignored --nocapture
 TEST_STATUS=$?
+if [[ "$TEST_STATUS" -eq 0 ]]; then
+  EIKSY_GSSAPI_SSH_E2E=1 \
+  EIKSY_GSSAPI_SSH_HOST="$SERVICE_HOSTNAME" \
+  EIKSY_GSSAPI_SSH_USER="$CLIENT" \
+  EIKSY_GSSAPI_SSH_HOST_KEY="$HOST_KEY_PUBLIC" \
+  EIKSY_GSSAPI_SSH_PORT=2222 \
+  cargo test -p eiksy-core --test kerberos_runtime -- --ignored --nocapture
+  TEST_STATUS=$?
+fi
 set -e
 
 echo "OpenSSH debug log:" >&2

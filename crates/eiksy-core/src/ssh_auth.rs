@@ -49,6 +49,8 @@ pub enum ResolvedSshAuthentication {
         private_key: Zeroizing<Vec<u8>>,
         passphrase: Option<Zeroizing<Vec<u8>>>,
     },
+    /// Use the current OS Kerberos credentials; no application secret is resolved.
+    Gssapi,
 }
 
 impl ResolvedSshAuthentication {
@@ -104,6 +106,13 @@ pub fn validate_ssh_profile(profile: &SessionProfile) -> Result<(), SshAuthentic
                 validate_reference(Some(reference))?;
             }
         }
+        SshAuthenticationMethod::Gssapi => {
+            if profile.secret_ref.is_some() || profile.private_key_passphrase_ref.is_some() {
+                return Err(SshAuthenticationError::InvalidProfile(
+                    "GSSAPI authentication must use the operating-system credential cache, not stored secrets",
+                ));
+            }
+        }
     }
 
     Ok(())
@@ -131,6 +140,7 @@ pub fn resolve_ssh_authentication<K: MasterKeyProvider + Clone>(
                     ))?;
             Ok(ResolvedSshAuthentication::Password { password })
         }
+        SshAuthenticationMethod::Gssapi => Ok(ResolvedSshAuthentication::Gssapi),
         SshAuthenticationMethod::PrivateKey => {
             let reference = profile.secret_ref.as_deref().expect("validated reference");
             let private_key =
@@ -303,6 +313,25 @@ mod tests {
             resolve_ssh_authentication(&profile(SshAuthenticationMethod::Agent), &storage).unwrap();
         assert!(matches!(resolved, ResolvedSshAuthentication::Agent));
         assert!(!directory.exists());
+    }
+
+    #[test]
+    fn gssapi_uses_os_credentials_without_opening_secret_store() {
+        let directory = temp_dir();
+        let storage = SecureStorageManager::new(&directory, TestKeyring::default());
+        let resolved = resolve_ssh_authentication(&profile(SshAuthenticationMethod::Gssapi), &storage).unwrap();
+        assert!(matches!(resolved, ResolvedSshAuthentication::Gssapi));
+        assert!(!directory.exists());
+    }
+
+    #[test]
+    fn gssapi_rejects_application_secret_references() {
+        let mut saved = profile(SshAuthenticationMethod::Gssapi);
+        saved.secret_ref = Some("ssh:prod:password".into());
+        assert!(matches!(
+            validate_ssh_profile(&saved),
+            Err(SshAuthenticationError::InvalidProfile(_))
+        ));
     }
 
     #[test]

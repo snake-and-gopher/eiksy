@@ -14,6 +14,8 @@ pub enum SshAuthenticationMethod {
     Password,
     /// Resolve a private key and optional passphrase from the secret store.
     PrivateKey,
+    /// Use the current operating-system Kerberos credentials via GSSAPI.
+    Gssapi,
 }
 
 /// A saved connection profile. Authentication material is deliberately absent.
@@ -69,6 +71,18 @@ mod tests {
         assert!(json.contains("ssh:prod:key"));
         assert!(!json.contains("private key material"));
         assert!(!json.contains("password value"));
+    }
+
+    #[test]
+    fn gssapi_profile_contains_no_secret_references() {
+        let profile = SessionProfile {
+            authentication_method: SshAuthenticationMethod::Gssapi,
+            ..SessionProfile::default()
+        };
+        let json = serde_json::to_string(&profile).unwrap();
+        assert!(json.contains("\"authentication_method\":\"gssapi\""));
+        assert!(profile.secret_ref.is_none());
+        assert!(profile.private_key_passphrase_ref.is_none());
     }
 
     #[test]

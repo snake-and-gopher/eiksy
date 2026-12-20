@@ -1,5 +1,9 @@
 //! Shared, UI-independent Eiksy contracts and application capabilities.
+pub mod agent;
+pub mod app;
+pub mod master_password;
 pub mod operation;
+pub mod ssh_exec;
 pub mod persistence;
 pub mod profile_credentials;
 pub mod runtime_host;

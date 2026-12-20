@@ -161,6 +161,29 @@ impl<K: MasterKeyProvider + Clone> SecureStorageManager<K> {
     }
 }
 
+impl SecureStorageManager<crate::master_password::PasswordKeyring> {
+    pub fn password_setup_required(&self) -> Result<bool, SecureStorageManagerError> {
+        Ok(self.state() == SecureStorageState::Uninitialized
+            || self.key_provider.needs_upgrade()?)
+    }
+
+    pub fn unlock_with_password(&mut self, password: Zeroizing<Vec<u8>>) -> Result<(), SecureStorageManagerError> {
+        self.key_provider.set_password(password)?;
+        let result = (|| {
+            if self.state() == SecureStorageState::Uninitialized {
+                self.initialize()
+            } else {
+                self.unlock()?;
+                self.key_provider.upgrade()?;
+                Ok(())
+            }
+        })();
+        self.key_provider.clear();
+        if result.is_err() { self.lock(); }
+        result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

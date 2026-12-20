@@ -15,6 +15,13 @@ rand = "0.8"
 zeroize = "1.8"
 ssh2 = { version = "0.9.7", features = ["vendored-openssl"] }
 base64 = "0.22"
+argon2 = "0.5"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+sha2 = "0.10"
+fs2 = "0.4"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 
 [target.'cfg(any(target_os = "linux", windows))'.dependencies]
 eiksy-gssapi-spike = { path = "../eiksy-gssapi-spike" }

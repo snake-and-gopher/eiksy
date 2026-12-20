@@ -1,117 +1,81 @@
 name: Tests
-
 on:
   pull_request:
-    paths-ignore:
-      - '**/*.md'
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   test:
     name: Backend and frontend checks
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Run backend tests
-        run: go test -timeout 2m ./...
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Build frontend
-        working-directory: frontend
-        run: npm run build
-
-  windows-local-agent:
-    name: Windows local-agent security tests
-    runs-on: windows-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Test local execution and application packages
-        run: go test -timeout 2m ./internal/localexec ./cmd/eiksy-cli
-
+      - run: npm ci --prefix frontend
+      - run: npm run build --prefix frontend
+      - name: Verify Rust-only source tree
+        shell: bash
+        run: |
+          if git ls-files | grep -E '(^|/)(go\.mod|go\.sum|wails\.json)$|\.go$|(^|/)wailsjs/'; then
+            echo 'Legacy implementation remains'
+            exit 1
+          fi
   rust:
     name: Rust workspace checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 40
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Linux keyring build dependencies
+      - uses: actions/checkout@v4
+      - name: Install Linux and desktop dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --yes pkg-config libdbus-1-dev libkrb5-dev
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+          sudo apt-get install --yes pkg-config libdbus-1-dev libkrb5-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: npm run build --prefix frontend
       - name: Check formatting
         run: cargo fmt --all -- --check
-
       - name: Run Rust tests
         run: cargo test --workspace
-
   rust-windows:
     name: Windows Rust workspace and SSPI checks
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: npm run build --prefix frontend
       - name: Test Rust workspace
         run: cargo test --workspace
-
   linux-kerberos-sshd:
     name: Linux Kerberos OpenSSH GSSAPI integration
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
       - name: Install Kerberos and OpenSSH dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --yes pkg-config libdbus-1-dev libkrb5-dev krb5-kdc krb5-admin-server openssh-server
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-
+      - uses: dtolnay/rust-toolchain@stable
       - name: Run live RFC 4462 integration test
         run: bash scripts/test-linux-kerberos-sshd.sh

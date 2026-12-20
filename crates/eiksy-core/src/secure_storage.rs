@@ -38,7 +38,7 @@ pub trait MasterKeyProvider {
 pub struct OsKeyring;
 
 impl OsKeyring {
-    fn entry() -> Result<keyring::Entry, SecureStorageError> {
+    pub(crate) fn entry() -> Result<keyring::Entry, SecureStorageError> {
         keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)
             .map_err(|_| SecureStorageError::KeyringUnavailable)
     }

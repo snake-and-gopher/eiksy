@@ -1,5 +1,7 @@
 //! Terminal-first application adapter. Business rules and security decisions
 //! stay in the shared core; this module only coordinates user interaction.
+mod agent_ui;
+pub use agent_ui::run_local_agent;
 mod profile_auth_ui;
 pub mod sftp_browser;
 pub mod ssh_terminal;
@@ -23,11 +25,11 @@ use eiksy_core::{
     persistence::WorkspaceStore,
     runtime_host::RuntimeSessionHost,
     runtime_sessions::{RuntimeSessionManager, RuntimeSessionProtocol, RuntimeSessionState},
-    secure_storage::OsKeyring,
+    master_password::PasswordKeyring,
     sessions::{HistoryEntry, SessionProfile},
     ssh_connection::{connect_ssh_profile, SshConnectionError},
     ssh_profiles::{
-        import_openssh_profiles, merge_imported_profiles, resolve_ssh_route, CONFIG_MANAGED_OPTION,
+        resolve_ssh_route, CONFIG_MANAGED_OPTION,
         PROXY_JUMP_OPTION,
     },
     ssh_shell::TerminalSize,
@@ -81,7 +83,8 @@ enum MenuAction {
 /// Start the console workflow. The workspace and secure store are Rust-native
 /// and are never shared with the legacy Go/Wails application.
 pub fn run() -> Result<(), Box<dyn Error>> {
-    let paths = AppPaths::discover()?;
+    let paths = eiksy_core::app::AppPaths::discover()?;
+    let _workspace_lock = paths.lock()?;
     fs::create_dir_all(&paths.data_dir)?;
     let mut workspace = WorkspaceStore::open(&paths.data_dir)?;
     workspace.save()?;
@@ -94,7 +97,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             Ok(_) => String::new(),
             Err(error) => format!("SSH config was not refreshed: {error}"),
         };
-    let mut storage = SecureStorageManager::new(&paths.data_dir, OsKeyring);
+    let mut storage = SecureStorageManager::new(&paths.data_dir, PasswordKeyring::default());
     let known_hosts = KnownHostsStore::new(paths.data_dir.join("known_hosts"));
     let mut runtime_sessions = RuntimeSessionManager::new();
     let mut runtime_host = RuntimeSessionHost::new();
@@ -305,43 +308,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             }
         }
-    }
-}
-
-struct AppPaths {
-    data_dir: PathBuf,
-    ssh_config: PathBuf,
-}
-
-impl AppPaths {
-    fn discover() -> io::Result<Self> {
-        let home = env::var_os("HOME")
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("USERPROFILE").map(PathBuf::from))
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, "home directory is unavailable")
-            })?;
-
-        #[cfg(target_os = "windows")]
-        let data_dir = env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join("AppData").join("Roaming"))
-            .join("Eiksy");
-        #[cfg(target_os = "macos")]
-        let data_dir = home
-            .join("Library")
-            .join("Application Support")
-            .join("Eiksy");
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let data_dir = env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".local").join("share"))
-            .join("eiksy");
-
-        Ok(Self {
-            data_dir,
-            ssh_config: home.join(".ssh").join("config"),
-        })
     }
 }
 
@@ -822,43 +788,14 @@ fn import_default_ssh_config(
     workspace: &mut WorkspaceStore,
     config_path: &Path,
 ) -> Result<usize, Box<dyn Error>> {
-    const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
-    let config = match fs::File::open(config_path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
-        Err(error) => return Err(error.into()),
-    };
-    let mut input = String::new();
-    config
-        .take(MAX_CONFIG_BYTES + 1)
-        .read_to_string(&mut input)?;
-    if input.len() as u64 > MAX_CONFIG_BYTES {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "SSH config exceeds 4 MiB").into());
-    }
-    let mut imported = import_openssh_profiles(&input);
-    let default_user = env::var("USER")
-        .or_else(|_| env::var("USERNAME"))
-        .unwrap_or_default();
-    for profile in &mut imported {
-        if profile.username.is_empty() {
-            profile.username = default_user.clone();
-        }
-    }
-    let (merged, conflicts) = merge_imported_profiles(profiles, imported);
-    let mut settings = workspace.document().settings.clone();
-    settings.ssh_config_auto_loaded = true;
-    if merged != *profiles || settings != workspace.document().settings {
-        workspace.replace(merged.clone(), settings)?;
-        *profiles = merged;
-    }
-    Ok(conflicts)
+    eiksy_core::app::refresh_profiles(profiles, workspace, config_path)
 }
 
 fn connect_and_open_shell(
     profile: &SessionProfile,
     profiles: &mut Vec<SessionProfile>,
     workspace: &mut WorkspaceStore,
-    storage: &SecureStorageManager<OsKeyring>,
+    storage: &SecureStorageManager<PasswordKeyring>,
     known_hosts: &KnownHostsStore,
     runtime_sessions: &mut RuntimeSessionManager,
     runtime_host: &mut RuntimeSessionHost,
@@ -935,7 +872,7 @@ fn connect_and_open_sftp(
     profile: &SessionProfile,
     profiles: &mut Vec<SessionProfile>,
     workspace: &mut WorkspaceStore,
-    storage: &SecureStorageManager<OsKeyring>,
+    storage: &SecureStorageManager<PasswordKeyring>,
     known_hosts: &KnownHostsStore,
     runtime_sessions: &mut RuntimeSessionManager,
     runtime_host: &mut RuntimeSessionHost,
@@ -1027,7 +964,7 @@ fn format_utc_timestamp(timestamp: u64) -> String {
 fn connect_with_host_key_approval(
     profile: &SessionProfile,
     profiles: &[SessionProfile],
-    storage: &SecureStorageManager<OsKeyring>,
+    storage: &SecureStorageManager<PasswordKeyring>,
     known_hosts: &KnownHostsStore,
 ) -> Result<AuthenticatedSshSession, Box<dyn Error>> {
     for _ in 0..MAX_HOST_KEY_APPROVALS {
@@ -1089,6 +1026,7 @@ mod tests {
     }
 
     use super::*;
+    use eiksy_core::ssh_profiles::{import_openssh_profiles, merge_imported_profiles};
 
     #[test]
     fn profile_ids_are_unique_and_stable() {

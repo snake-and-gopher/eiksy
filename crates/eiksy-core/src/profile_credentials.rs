@@ -145,9 +145,7 @@ pub fn save_profile_authentication<K: MasterKeyProvider + Clone>(
 mod tests {
     use super::*;
     use crate::{
-        secure_storage::SecureStorageError,
-        sessions::SessionProfile,
-        settings::AppSettings,
+        secure_storage::SecureStorageError, sessions::SessionProfile, settings::AppSettings,
         ssh_auth::resolve_ssh_authentication,
     };
     use std::sync::{Arc, Mutex};
@@ -251,7 +249,9 @@ mod tests {
         );
         assert!(matches!(
             result,
-            Err(ProfileCredentialError::Storage(SecureStorageManagerError::Locked))
+            Err(ProfileCredentialError::Storage(
+                SecureStorageManagerError::Locked
+            ))
         ));
         assert_eq!(
             workspace.document().sessions[0].authentication_method,

@@ -136,9 +136,11 @@ pub(super) fn configure(
         }
         "4" => ProfileAuthenticationInput::Gssapi,
         _ => {
-            return Err(
-                io::Error::new(io::ErrorKind::InvalidInput, "invalid authentication method").into(),
-            );
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid authentication method",
+            )
+            .into());
         }
     };
     save_profile_authentication(workspace, storage, &profile.id, input)?;

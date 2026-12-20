@@ -88,9 +88,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let mut profiles = workspace.document().sessions.clone();
     let startup_notice =
         match import_default_ssh_config(&mut profiles, &mut workspace, &paths.ssh_config) {
-            Ok(conflicts) if conflicts > 0 => format!(
-                "SSH config: {conflicts} alias conflict(s) retained their saved endpoint."
-            ),
+            Ok(conflicts) if conflicts > 0 => {
+                format!("SSH config: {conflicts} alias conflict(s) retained their saved endpoint.")
+            }
             Ok(_) => String::new(),
             Err(error) => format!("SSH config was not refreshed: {error}"),
         };
@@ -873,8 +873,7 @@ fn connect_and_open_shell(
         runtime_sessions.begin(id.clone(), profile.id.clone(), profile.name.clone())?;
         id
     };
-    let connection = match connect_with_host_key_approval(profile, profiles, storage, known_hosts)
-    {
+    let connection = match connect_with_host_key_approval(profile, profiles, storage, known_hosts) {
         Ok(connection) => connection,
         Err(error) => {
             runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
@@ -957,8 +956,7 @@ fn connect_and_open_sftp(
         )?;
         id
     };
-    let connection = match connect_with_host_key_approval(profile, profiles, storage, known_hosts)
-    {
+    let connection = match connect_with_host_key_approval(profile, profiles, storage, known_hosts) {
         Ok(connection) => connection,
         Err(error) => {
             runtime_sessions.mark_connect_failed(&runtime_id, current_unix_timestamp()?)?;
@@ -1171,5 +1169,4 @@ mod tests {
         let reopened = WorkspaceStore::open(directory.path()).unwrap();
         assert_eq!(reopened.document().sessions, profiles);
     }
-
 }

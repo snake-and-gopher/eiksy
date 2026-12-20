@@ -108,8 +108,13 @@ pub fn merge_imported_profiles(
         let same_endpoint = current.host == incoming.host
             && current.port == incoming.port
             && current.username == incoming.username;
-        let managed = current.options.get(CONFIG_MANAGED_OPTION).map(String::as_str) == Some("true");
-        let has_secrets = current.secret_ref.is_some() || current.private_key_passphrase_ref.is_some();
+        let managed = current
+            .options
+            .get(CONFIG_MANAGED_OPTION)
+            .map(String::as_str)
+            == Some("true");
+        let has_secrets =
+            current.secret_ref.is_some() || current.private_key_passphrase_ref.is_some();
         if !managed || (has_secrets && !same_endpoint) {
             if !same_endpoint {
                 conflicts += 1;
@@ -204,15 +209,13 @@ mod tests {
 
     #[test]
     fn refresh_preserves_manually_owned_profiles_and_stored_credentials() {
-        let mut old = import_openssh_profiles(
-            "Host prod\n HostName old.example.net\n User deploy\n",
-        )
-        .remove(0);
+        let mut old =
+            import_openssh_profiles("Host prod\n HostName old.example.net\n User deploy\n")
+                .remove(0);
         old.authentication_method = SshAuthenticationMethod::Password;
         old.secret_ref = Some("ssh:prod:password".into());
-        let imported = import_openssh_profiles(
-            "Host prod\n HostName new.example.net\n User deploy\n",
-        );
+        let imported =
+            import_openssh_profiles("Host prod\n HostName new.example.net\n User deploy\n");
         let (merged, conflicts) = merge_imported_profiles(&[old.clone()], imported);
         assert_eq!(merged, vec![old]);
         assert_eq!(conflicts, 1);
@@ -233,16 +236,18 @@ mod tests {
         old.authentication_method = SshAuthenticationMethod::Gssapi;
         old.favorite = true;
         old.name = "My server".into();
-        let incoming = import_openssh_profiles(
-            "Host prod\n HostName new.example.net\n User deploy\n",
-        );
+        let incoming =
+            import_openssh_profiles("Host prod\n HostName new.example.net\n User deploy\n");
         let (merged, conflicts) = merge_imported_profiles(&[old], incoming);
         assert_eq!(conflicts, 0);
         assert_eq!(merged[0].host, "new.example.net");
         assert!(!merged[0].options.contains_key(PROXY_JUMP_OPTION));
         assert!(merged[0].favorite);
         assert_eq!(merged[0].name, "My server");
-        assert_eq!(merged[0].authentication_method, SshAuthenticationMethod::Gssapi);
+        assert_eq!(
+            merged[0].authentication_method,
+            SshAuthenticationMethod::Gssapi
+        );
     }
 
     #[test]

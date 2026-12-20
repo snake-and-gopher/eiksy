@@ -82,8 +82,9 @@ kadmin.local -r "$REALM" -q "addprinc -pw $CLIENT_PASSWORD $CLIENT@$REALM"
 # GitHub-hosted runner accounts are password-locked by default; unlock the
 # account for GSSAPI auth. PasswordAuthentication remains disabled in sshd.
 sudo passwd -d "$CLIENT" >/dev/null
-kadmin.local -r "$REALM" -q "addprinc -randkey host/localhost@$REALM"
-kadmin.local -r "$REALM" -q "ktadd -k $SERVICE_KEYTAB host/localhost@$REALM"
+SERVICE_HOSTNAME="$(hostname -f)"
+kadmin.local -r "$REALM" -q "addprinc -randkey host/$SERVICE_HOSTNAME@$REALM"
+kadmin.local -r "$REALM" -q "ktadd -k $SERVICE_KEYTAB host/$SERVICE_HOSTNAME@$REALM"
 chmod 600 "$SERVICE_KEYTAB"
 
 krb5kdc -n >"$TMP_ROOT/kdc.log" 2>&1 &

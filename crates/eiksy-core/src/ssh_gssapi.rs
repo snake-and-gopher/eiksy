@@ -67,7 +67,7 @@ fn verify_key(
         Some("ecdsa-sha2-nistp256") => HostKeyType::Ecdsa256,
         Some("ecdsa-sha2-nistp384") => HostKeyType::Ecdsa384,
         Some("ecdsa-sha2-nistp521") => HostKeyType::Ecdsa521,
-        Some("ssh-ed25519") => HostKeyType::Ed255219,
+        Some("ssh-ed25519") => HostKeyType::Ed25519,
         _ => return Err(SshTransportError::HostKeyVerificationFailed),
     };
     let key = STANDARD

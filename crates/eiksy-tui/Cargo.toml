@@ -9,3 +9,8 @@ rust-version.workspace = true
 crossterm.workspace = true
 ratatui.workspace = true
 eiksy-core = { path = "../eiksy-core" }
+rpassword = "7"
+zeroize = "1.8"
+
+[dev-dependencies]
+tempfile = "3"

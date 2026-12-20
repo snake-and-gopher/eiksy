@@ -8,7 +8,8 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 
-const PROXY_JUMP_OPTION: &str = "ssh.proxy_jump";
+pub const PROXY_JUMP_OPTION: &str = "ssh.proxy_jump";
+pub const CONFIG_MANAGED_OPTION: &str = "ssh.config_managed";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SshRouteError {
@@ -59,6 +60,7 @@ fn profile_from_entry(entry: SshConfigEntry) -> SessionProfile {
     let alias = entry.alias;
     let host = entry.hostname.unwrap_or_else(|| alias.clone());
     let mut options = std::collections::BTreeMap::new();
+    options.insert(CONFIG_MANAGED_OPTION.to_owned(), "true".to_owned());
 
     if let Some(proxy_jump) = entry.proxy_jump {
         options.insert(PROXY_JUMP_OPTION.to_owned(), proxy_jump);
@@ -88,6 +90,45 @@ fn profile_from_entry(entry: SshConfigEntry) -> SessionProfile {
         options,
         ..SessionProfile::default()
     }
+}
+
+/// Refresh imported aliases without overriding manually owned profiles or
+/// silently retargeting saved passwords/private keys to a new endpoint.
+pub fn merge_imported_profiles(
+    existing: &[SessionProfile],
+    imported: Vec<SessionProfile>,
+) -> (Vec<SessionProfile>, usize) {
+    let mut merged = existing.to_vec();
+    let mut conflicts = 0;
+    for incoming in imported {
+        let Some(current) = merged.iter_mut().find(|profile| profile.id == incoming.id) else {
+            merged.push(incoming);
+            continue;
+        };
+        let same_endpoint = current.host == incoming.host
+            && current.port == incoming.port
+            && current.username == incoming.username;
+        let managed = current.options.get(CONFIG_MANAGED_OPTION).map(String::as_str) == Some("true");
+        let has_secrets = current.secret_ref.is_some() || current.private_key_passphrase_ref.is_some();
+        if !managed || (has_secrets && !same_endpoint) {
+            if !same_endpoint {
+                conflicts += 1;
+            }
+            continue;
+        }
+        current.host = incoming.host;
+        current.port = incoming.port;
+        current.username = incoming.username;
+        // Preserve explicit authentication, credential references, name,
+        // history, groups, favorites and any unrelated application options.
+        current.options.retain(|key, _| {
+            key != PROXY_JUMP_OPTION
+                && key != "ssh.gssapi_authentication"
+                && !key.starts_with("ssh.identity_file.")
+        });
+        current.options.extend(incoming.options);
+    }
+    (merged, conflicts)
 }
 
 /// Resolve ProxyJump aliases in connection order and reject missing aliases or cycles.
@@ -159,6 +200,49 @@ mod tests {
                 .insert(PROXY_JUMP_OPTION.to_owned(), jump.to_owned());
         }
         profile
+    }
+
+    #[test]
+    fn refresh_preserves_manually_owned_profiles_and_stored_credentials() {
+        let mut old = import_openssh_profiles(
+            "Host prod\n HostName old.example.net\n User deploy\n",
+        )
+        .remove(0);
+        old.authentication_method = SshAuthenticationMethod::Password;
+        old.secret_ref = Some("ssh:prod:password".into());
+        let imported = import_openssh_profiles(
+            "Host prod\n HostName new.example.net\n User deploy\n",
+        );
+        let (merged, conflicts) = merge_imported_profiles(&[old.clone()], imported);
+        assert_eq!(merged, vec![old]);
+        assert_eq!(conflicts, 1);
+
+        let manual = profile("prod", None);
+        let imported = import_openssh_profiles("Host prod\n HostName new.example.net\n");
+        let (merged, conflicts) = merge_imported_profiles(&[manual.clone()], imported);
+        assert_eq!(merged, vec![manual]);
+        assert_eq!(conflicts, 1);
+    }
+
+    #[test]
+    fn refresh_updates_managed_non_secret_profile_and_preserves_user_metadata() {
+        let mut old = import_openssh_profiles(
+            "Host prod\n HostName old.example.net\n User deploy\n ProxyJump old-jump\n",
+        )
+        .remove(0);
+        old.authentication_method = SshAuthenticationMethod::Gssapi;
+        old.favorite = true;
+        old.name = "My server".into();
+        let incoming = import_openssh_profiles(
+            "Host prod\n HostName new.example.net\n User deploy\n",
+        );
+        let (merged, conflicts) = merge_imported_profiles(&[old], incoming);
+        assert_eq!(conflicts, 0);
+        assert_eq!(merged[0].host, "new.example.net");
+        assert!(!merged[0].options.contains_key(PROXY_JUMP_OPTION));
+        assert!(merged[0].favorite);
+        assert_eq!(merged[0].name, "My server");
+        assert_eq!(merged[0].authentication_method, SshAuthenticationMethod::Gssapi);
     }
 
     #[test]

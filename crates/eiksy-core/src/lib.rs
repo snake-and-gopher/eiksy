@@ -1,4 +1,7 @@
 //! Shared, UI-independent Eiksy contracts and application capabilities.
+pub mod agent;
+pub mod app;
+pub mod master_password;
 pub mod operation;
 pub mod persistence;
 pub mod profile_credentials;
@@ -12,6 +15,7 @@ pub mod sftp;
 pub mod ssh_auth;
 pub mod ssh_config;
 pub mod ssh_connection;
+pub mod ssh_exec;
 #[cfg(any(target_os = "linux", windows))]
 mod ssh_gssapi;
 pub mod ssh_profiles;

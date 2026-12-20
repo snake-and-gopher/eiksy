@@ -1,0 +1,20 @@
+[package]
+name = "eiksy-desktop"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "eiksy-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = { version = "2" }
+eiksy-core = { path = "../eiksy-core" }
+serde.workspace = true
+serde_json.workspace = true
+zeroize = "1.8"

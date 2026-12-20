@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "eiksy"
+name = "eiksy-cli"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,10 +1,10 @@
 //! Console presentation for the shared profile credential service.
 use eiksy_core::{
+    master_password::PasswordKeyring,
     persistence::WorkspaceStore,
     profile_credentials::{
         save_profile_authentication, ProfileAuthenticationInput, MAX_CREDENTIAL_BYTES,
     },
-    secure_storage::OsKeyring,
     sessions::{SessionProfile, SshAuthenticationMethod},
     vault::{SecureStorageManager, SecureStorageState},
 };
@@ -35,26 +35,28 @@ pub(super) fn storage_label(state: SecureStorageState) -> &'static str {
 }
 
 pub(super) fn toggle_storage(
-    storage: &mut SecureStorageManager<OsKeyring>,
+    storage: &mut SecureStorageManager<PasswordKeyring>,
 ) -> Result<(), Box<dyn Error>> {
-    match storage.state() {
-        SecureStorageState::Uninitialized => {
-            storage.initialize()?;
-            println!("Secure storage initialized and unlocked using the OS credential store.");
+    if storage.state() == SecureStorageState::Unlocked {
+        storage.lock();
+        println!("Secure storage locked. Existing SSH connections remain connected.");
+    } else {
+        let setup = storage.password_setup_required()?;
+        let password = prompt_secret(if setup {
+            "Create master password (min 8 bytes): "
+        } else {
+            "Master password: "
+        })?;
+        if setup && prompt_secret("Confirm master password: ")?.as_slice() != password.as_slice() {
+            return Err(io::Error::other("master passwords differ").into());
         }
-        SecureStorageState::Locked => {
-            storage.unlock()?;
-            println!("Secure storage unlocked using the OS credential store.");
-        }
-        SecureStorageState::Unlocked => {
-            storage.lock();
-            println!("Secure storage locked. Existing SSH connections remain connected.");
-        }
+        storage.unlock_with_password(password)?;
+        println!("Secure storage unlocked.");
     }
     Ok(())
 }
 
-fn require_unlocked(storage: &SecureStorageManager<OsKeyring>) -> io::Result<()> {
+fn require_unlocked(storage: &SecureStorageManager<PasswordKeyring>) -> io::Result<()> {
     if storage.state() == SecureStorageState::Unlocked {
         Ok(())
     } else {
@@ -101,7 +103,7 @@ fn expand_home(value: &str) -> io::Result<PathBuf> {
 pub(super) fn configure(
     profile: &SessionProfile,
     workspace: &mut WorkspaceStore,
-    storage: &mut SecureStorageManager<OsKeyring>,
+    storage: &mut SecureStorageManager<PasswordKeyring>,
 ) -> Result<bool, Box<dyn Error>> {
     println!(
         "\nAuthentication for {} (current: {})",

@@ -2,31 +2,27 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
-    match args.next().as_deref() {
-        Some("--version") | Some("-V") => {
-            println!("eiksy {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
+    let result = match (args.next().as_deref(), args.next()) {
+        (Some("--version" | "-V"), None) => {
+            println!("eiksy-cli {}", env!("EIKSY_VERSION"));
+            return ExitCode::SUCCESS;
         }
-        Some("--help") | Some("-h") => {
-            print_help();
-            ExitCode::SUCCESS
+        (Some("--help" | "-h"), None) => {
+            println!("Eiksy — Think. Connect. Operate.\n\nUSAGE: eiksy-cli [--sessions | --help | --version]\nWithout arguments: local-host AI agent. --sessions: SSH/SFTP TUI.");
+            return ExitCode::SUCCESS;
         }
-        Some(argument) => {
-            eprintln!("unknown argument: {argument}\nTry 'eiksy --help'.");
+        (Some("--sessions"), None) => eiksy_tui::run(),
+        (None, None) => eiksy_tui::run_local_agent(),
+        _ => {
+            eprintln!("Invalid arguments. Try 'eiksy-cli --help'.");
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("eiksy-cli: {error}");
             ExitCode::FAILURE
         }
-        None => match eiksy_tui::run() {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("eiksy: {error}");
-                ExitCode::FAILURE
-            }
-        },
     }
-}
-
-fn print_help() {
-    println!(
-        "Eiksy — Think. Connect. Operate.\n\nUSAGE:\n    eiksy [OPTIONS]\n\nOPTIONS:\n    -h, --help       Print help\n    -V, --version    Print version\n\nWith no options, start the interactive terminal interface."
-    );
 }

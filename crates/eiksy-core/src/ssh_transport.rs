@@ -402,6 +402,17 @@ fn validate_authentication_mode(
     method: SshAuthenticationMethod,
     authentication: &ResolvedSshAuthentication,
 ) -> Result<(), SshTransportError> {
+    if matches!(
+        (method, authentication),
+        (
+            SshAuthenticationMethod::Gssapi,
+            ResolvedSshAuthentication::Gssapi
+        )
+    ) {
+        return Err(SshTransportError::InvalidProfile(
+            "GSSAPI requires a dedicated SSH transport",
+        ));
+    }
     let matches = matches!(
         (method, authentication),
         (
@@ -430,6 +441,11 @@ fn authenticate(
     authentication: &ResolvedSshAuthentication,
 ) -> Result<(), SshTransportError> {
     match authentication {
+        ResolvedSshAuthentication::Gssapi => {
+            return Err(SshTransportError::InvalidProfile(
+                "GSSAPI requires a dedicated SSH transport",
+            ));
+        }
         ResolvedSshAuthentication::Agent => session.userauth_agent(username),
         ResolvedSshAuthentication::Password { .. } => {
             let password = authentication

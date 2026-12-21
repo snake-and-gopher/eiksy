@@ -62,11 +62,10 @@ pub fn parse_openssh_config(input: &str) -> Vec<SshConfigEntry> {
         if line.is_empty() {
             continue;
         }
-        let (key, value) = match split_directive(line) {
-            Some(pair) => pair,
-            None => continue,
-        };
+        let (key, value) = split_directive(line);
         if key.eq_ignore_ascii_case("Host") {
+            current = None;
+            ignore_until_host = true;
             let patterns = split_words(value);
             if !patterns.is_empty() {
                 blocks.push(HostBlock {
@@ -83,7 +82,7 @@ pub fn parse_openssh_config(input: &str) -> Vec<SshConfigEntry> {
             ignore_until_host = true;
             continue;
         }
-        if key.eq_ignore_ascii_case("Include") || ignore_until_host {
+        if key.eq_ignore_ascii_case("Include") || ignore_until_host || value.is_empty() {
             continue;
         }
         let key = key.to_ascii_lowercase();
@@ -175,12 +174,15 @@ fn parse_bool(value: &str) -> Option<bool> {
     }
 }
 
-fn split_directive(line: &str) -> Option<(&str, &str)> {
-    if let Some((key, value)) = line.split_once('=') {
-        return Some((key.trim(), value.trim()));
-    }
-    let split = line.find(char::is_whitespace)?;
-    Some((line[..split].trim(), line[split..].trim()))
+fn split_directive(line: &str) -> (&str, &str) {
+    let split = line
+        .find(|c: char| c.is_whitespace() || c == '=')
+        .unwrap_or(line.len());
+    let rest = line[split..].trim_start();
+    (
+        &line[..split],
+        rest.strip_prefix('=').unwrap_or(rest).trim(),
+    )
 }
 
 fn split_words(value: &str) -> Vec<String> {
@@ -319,4 +321,17 @@ Host node
         assert_eq!(entries[0].username.as_deref(), Some("first"));
         assert_eq!(entries[0].identity_files.len(), 2);
     }
+}
+
+#[test]
+fn malformed_sections_do_not_leak_into_other_aliases() {
+    let entries = parse_openssh_config("Host first\nHost\n User wrong\nHost = second\n IdentityFile ~/.ssh/a=b\nMatch\n Port 2222\nHost third\n User ok");
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0].username, None);
+    assert_eq!(
+        entries[1].identity_files,
+        vec![std::path::PathBuf::from("~/.ssh/a=b")]
+    );
+    assert_eq!(entries[1].port, None);
+    assert_eq!(entries[2].username.as_deref(), Some("ok"));
 }

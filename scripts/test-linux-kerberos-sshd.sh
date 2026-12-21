@@ -107,6 +107,11 @@ for attempt in $(seq 1 30); do
 done
 klist
 
+# Verify the native context exchange separately from SSH framing.
+EIKSY_GSSAPI_E2E=1 EIKSY_GSSAPI_HOST="$SERVICE_HOSTNAME" \
+KRB5_KTNAME="FILE:$SERVICE_KEYTAB" \
+cargo test -p eiksy-gssapi-spike --test linux_kerberos_e2e -- --ignored --nocapture
+
 sudo ssh-keygen -A
 HOST_KEY_PUBLIC="$(sudo cat /etc/ssh/ssh_host_ed25519_key.pub)"
 cat >"$SSHD_CONFIG" <<EOF

@@ -19,7 +19,8 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tauri::State;
+use tauri::{Manager, State};
+mod download;
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, String>;
@@ -86,6 +87,9 @@ async fn vault_unlock(
 ) -> Result<Value> {
     let password = Zeroizing::new(password.into_bytes());
     let confirmation = Zeroizing::new(confirmation.into_bytes());
+    if !(8..=1024).contains(&password.len()) {
+        return Err("Master password must contain 8 to 1024 bytes.".into());
+    }
     work(&state, move |d| {
         if d.app.storage.password_setup_required().map_err(msg)?
             && password.as_slice() != confirmation.as_slice()
@@ -117,14 +121,14 @@ async fn profile_save(
     port: u16,
     username: String,
     jump: Option<String>,
-) -> Result<Value> {
+) -> Result<String> {
     work(&state, move |d| {
         if let Some(id) = id.as_ref() {
             if d.tabs.values().any(|(profile, _)| profile == id) {
                 return Err("close active profile tabs before editing".into());
             }
         }
-        save_profile(
+        let saved_id = save_profile(
             &mut d.app.workspace,
             id.as_deref(),
             name,
@@ -135,7 +139,7 @@ async fn profile_save(
         )
         .map_err(msg)?;
         d.pending_host = None;
-        Ok(status(d))
+        Ok(saved_id)
     })
     .await
 }
@@ -361,13 +365,40 @@ async fn sftp_upload(
     .await
 }
 #[tauri::command]
-async fn sftp_poll(state: State<'_, Shared>, id: String) -> Result<Option<Value>> {
-    work(&state, move |d| Ok(d.host.sftp_try_recv_event(&id).map_err(msg)?.map(|event| match event {
-        RuntimeSftpEvent::Directory{path,entries} => json!({"kind":"directory","path":path,"entries":entries.into_iter().map(|entry|json!({"name":entry.name,"dir":entry.is_directory,"size":entry.size})).collect::<Vec<_>>()}),
-        RuntimeSftpEvent::Downloaded{remote,bytes} => json!({"kind":"downloaded","remote":remote,"bytes":bytes}),
-        RuntimeSftpEvent::Uploaded{remote} => json!({"kind":"uploaded","remote":remote}),
-        RuntimeSftpEvent::Failed{operation,message} => json!({"kind":"failed","operation":operation,"message":message}),
-    }))).await
+async fn sftp_poll(
+    app: tauri::AppHandle,
+    state: State<'_, Shared>,
+    id: String,
+) -> Result<Option<Value>> {
+    let event = work(&state, move |d| {
+        d.host.sftp_try_recv_event(&id).map_err(msg)
+    })
+    .await?;
+    let Some(event) = event else {
+        return Ok(None);
+    };
+    Ok(Some(match event {
+        RuntimeSftpEvent::Directory { path, entries } => {
+            json!({"kind":"directory","path":path,"entries":entries.into_iter().map(|entry|json!({"name":entry.name,"dir":entry.is_directory,"size":entry.size})).collect::<Vec<_>>()})
+        }
+        RuntimeSftpEvent::Downloaded { remote, bytes } => {
+            let dir = app
+                .path()
+                .download_dir()
+                .or_else(|_| app.path().home_dir().map(|home| home.join("Downloads")))
+                .map_err(msg)?;
+            let path =
+                tauri::async_runtime::spawn_blocking(move || download::save(&dir, &remote, &bytes))
+                    .await
+                    .map_err(msg)?
+                    .map_err(|e| format!("Could not save download: {e}"))?;
+            json!({"kind":"downloaded","path":path.to_string_lossy()})
+        }
+        RuntimeSftpEvent::Uploaded { remote } => json!({"kind":"uploaded","remote":remote}),
+        RuntimeSftpEvent::Failed { operation, message } => {
+            json!({"kind":"failed","operation":operation,"message":message})
+        }
+    }))
 }
 #[tauri::command]
 async fn ai_config(

@@ -1,3 +1,4 @@
+import { parentDirectory } from './sftpPath';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -8,7 +9,7 @@ type Overview = { profiles: Profile[]; storage: string; notice: string; setup?: 
 type Connect = {session?:string; profile?:string; mode?:string; trust?:{host:string;port:number;fingerprint:string};denied?:boolean;warning?:string};
 type AgentResult = {messages:{role:string;text:string}[];pending?:{id:string;command:string;target_label:string};audit:{target:string;operation_hash:string;outcome:string}[];last_result?:{status:number;stdout:string;stderr:string;truncated:boolean}};
 type ShellEvent = {kind:string;bytes?:number[];text?:string;status?:number;error?:string};
-type FileEvent = {kind:string;path?:string;entries?:{name:string;dir:boolean;size:number}[];remote?:string;bytes?:number[];message?:string};
+type FileEvent = {kind:string;path?:string;entries?:{name:string;dir:boolean;size:number}[];message?:string};
 type Tab = {id:string;profile:string;mode:string;panel:HTMLElement;terminal?:Terminal;fit?:FitAddon;path:string;closed:boolean;polling:boolean;cleanup?:()=>void;agent?:HTMLElement};
 declare global { interface Window { __TAURI__?: {core:{invoke:<T>(command:string,args?:Record<string,unknown>)=>Promise<T>}} } }
 const invoke = <T>(command:string,args:Record<string,unknown>={}) => {
@@ -32,6 +33,10 @@ function field(label:string,type='text',value=''):HTMLInputElement {
   const wrapper=document.createElement('label');wrapper.textContent=label;
   const input=document.createElement('input');input.type=type;input.value=value;wrapper.append(input);el('modal').append(wrapper);return input;
 }
+el<HTMLDialogElement>('modal').onclose=()=>{
+  const dialog=el<HTMLDialogElement>('modal');
+  if(!dialog.open)dialog.replaceChildren();
+};
 function modal(title:string):HTMLDialogElement {
   const dialog=el<HTMLDialogElement>('modal');dialog.replaceChildren();
   const h=document.createElement('h2');h.textContent=title;dialog.append(h);
@@ -39,9 +44,26 @@ function modal(title:string):HTMLDialogElement {
 }
 function modalButtons(dialog:HTMLDialogElement,label:string,action:()=>Promise<void>) {
   const footer=document.createElement('footer');
-  const submit=button(label,async()=>{submit.disabled=true;try{await action();dialog.close();dialog.replaceChildren();}catch(error){report(error);}finally{submit.disabled=false;}});
-  const cancel=button('Cancel',()=>{dialog.close();dialog.replaceChildren();});
-  footer.append(cancel,submit);dialog.append(footer);
+  const error=document.createElement('p');
+  error.setAttribute('role','alert');
+  error.hidden=true;
+  const cancel=button('Cancel',()=>dialog.close());
+  const submit=button(label,async()=>{
+    submit.disabled=cancel.disabled=true;
+    error.hidden=true;
+    try {
+      await action();
+      dialog.close();
+    } catch (reason) {
+      error.textContent=String(reason);
+      error.hidden=false;
+    } finally {
+      submit.disabled=cancel.disabled=false;
+    }
+  });
+  dialog.oncancel=event=>{if(submit.disabled)event.preventDefault();};
+  footer.append(cancel,submit);
+  dialog.append(error,footer);
 }
 async function refresh() {
   overview=await invoke<Overview>('overview');renderProfiles();
@@ -68,7 +90,7 @@ function renderTabs() {
   for(const [id,tab] of tabs) {
     const wrap=document.createElement('div');wrap.className='tab';
     const open=button(tab.profile+(tab.mode==='sftp'?' · Files':''),()=>selectView(id));if(selected===id)open.className='active';
-    wrap.append(open,button('×',async()=>{tab.closed=true;tab.cleanup?.();tab.terminal?.dispose();tab.panel.remove();tabs.delete(id);try{await invoke('session_close',{id});}finally{selectView(tabs.keys().next().value??null);}}));root.append(wrap);
+    wrap.append(open,button('×',async()=>{tab.closed=true;tab.cleanup?.();tab.terminal?.dispose();tab.panel.remove();tabs.delete(id);if(selected===id)selectView(tabs.keys().next().value??null);else renderTabs();await invoke('session_close',{id});}));root.append(wrap);
   }
   if(chatPanel)root.append(button('AI chat',()=>selectView('chat')));
   const actions=el('actions');actions.replaceChildren();
@@ -88,15 +110,35 @@ function showProfile(profile:Profile|null) {
   selectView(null);
 }
 function editProfile(p:Profile|null) {
-  const d=modal(p?'Edit SSH profile':'New SSH profile');const name=field('Name','text',p?.name),host=field('Host','text',p?.host),port=field('Port','number',String(p?.port??22)),username=field('Username','text',p?.username),jump=field('ProxyJump profile ID (optional)','text',p?.jump??'');
-  modalButtons(d,'Save',async()=>{await invoke('profile_save',{id:p?.id??null,name:name.value,host:host.value,port:Number(port.value),username:username.value,jump:jump.value||null});await refresh();currentProfile=overview.profiles.find(x=>x.id===p?.id)??null;showProfile(currentProfile);});
+  const d=modal(p?'Edit SSH profile':'New SSH profile');const name=field('Name','text',p?.name),host=field('Host','text',p?.host),port=field('Port','number',String(p?.port??22)),username=field('Username','text',p?.username);
+  const label=document.createElement('label');
+  label.textContent='Jump host';
+  const jump=document.createElement('select');
+  jump.add(new Option('Direct connection',''));
+  for(const candidate of overview.profiles) {
+    if(candidate.id===p?.id || candidate.id.toLowerCase()==='none')continue;
+    jump.add(new Option(candidate.name+' · '+candidate.username+'@'+candidate.host+':'+candidate.port,candidate.id));
+  }
+  // Never silently turn an unresolved imported route into a direct connection.
+  const route=p?.jump?.trim();
+  if(route && route.toLowerCase()!=='none') {
+    jump.value=route;
+    if(jump.selectedIndex<0)jump.add(new Option('Unavailable · '+route,route,true,true));
+  }
+  label.append(jump);d.append(label);
+  modalButtons(d,'Save',async()=>{
+    const id=await invoke<string>('profile_save',{id:p?.id??null,name:name.value,host:host.value,port:Number(port.value),username:username.value,jump:jump.value||null});
+    await refresh();
+    currentProfile=overview.profiles.find(x=>x.id===id)??null;
+    showProfile(currentProfile);
+  });
 }
 function authProfile(p:Profile) {
   const d=modal('SSH authentication');
   const method=document.createElement('select');for(const [v,t] of [['agent','SSH agent'],['password','Password'],['private_key','Private key'],['gssapi','Kerberos']]){const opt=document.createElement('option');opt.value=v;opt.textContent=t;method.append(opt);}method.value=p.authentication;d.append(method);
   const secret=field('Password','password');const key=document.createElement('input');key.type='file';d.append(key);const pass=field('Private key passphrase','password');
   const update=()=>{secret.parentElement!.hidden=method.value!=='password';key.hidden=method.value!=='private_key';pass.parentElement!.hidden=method.value!=='private_key';};method.onchange=update;update();
-  modalButtons(d,'Save',async()=>{let value=secret.value; if(method.value==='private_key'){const f=key.files?.[0];if(!f||f.size>1024*1024)throw new Error('Choose a private key up to 1 MiB');value=await f.text();}try{await invoke('profile_auth',{id:p.id,method:method.value,secret:value,passphrase:pass.value});}finally{secret.value='';pass.value='';value='';}await refresh();currentProfile=overview.profiles.find(x=>x.id===p.id)??null;showProfile(currentProfile);});
+  modalButtons(d,'Save',async()=>{let value=method.value==='password'?secret.value:''; if(method.value==='private_key'){const f=key.files?.[0];if(!f||f.size>1024*1024)throw new Error('Choose a private key up to 1 MiB');value=await f.text();}try{await invoke('profile_auth',{id:p.id,method:method.value,secret:value,passphrase:method.value==='private_key'?pass.value:''});}finally{secret.value='';pass.value='';value='';}await refresh();currentProfile=overview.profiles.find(x=>x.id===p.id)??null;showProfile(currentProfile);});
 }
 async function connect(p:Profile,mode:string) {
   let reply=await invoke<Connect>('session_connect',{id:p.id,mode});
@@ -131,16 +173,24 @@ function openFiles(tab:Tab) {
   const bar=document.createElement('div');bar.className='filebar';const path=document.createElement('input');path.value=tab.path;
   const list=document.createElement('div');list.className='filelist';
   const load=async(p:string)=>{await invoke('sftp_list',{id:tab.id,path:p});};
-  bar.append(path,button('Open',()=>load(path.value)),button('Up',()=>load(tab.path.replace(/\/?[^/]+\/?$/,'')||'/')));
+  bar.append(path,button('Open',()=>load(path.value)),button('Up',()=>load(parentDirectory(tab.path))));
   const upload=document.createElement('input');upload.type='file';
-  upload.onchange=()=>{const f=upload.files?.[0];if(!f)return;if(f.size>16*1024*1024){status('File limit is 16 MiB');return;}if(!confirm('Upload '+f.name+' to '+tab.path+'? Existing file may be overwritten.'))return;void f.arrayBuffer().then(bytes=>invoke('sftp_upload',{id:tab.id,path:join(tab.path,f.name),bytes:Array.from(new Uint8Array(bytes))})).catch(report);};
+  upload.onchange=()=>{const f=upload.files?.[0];upload.value='';if(!f)return;if(f.size>16*1024*1024){status('File limit is 16 MiB');return;}const destination=join(tab.path,f.name);if(!confirm('Upload to '+destination+'? Existing file may be overwritten.'))return;void f.arrayBuffer().then(bytes=>invoke('sftp_upload',{id:tab.id,path:destination,bytes:Array.from(new Uint8Array(bytes))})).catch(report);};
   bar.append(upload);tab.panel.append(bar,list);void load('.').catch(report);
   const timer=window.setInterval(async()=>{if(tab.closed||tab.polling)return;tab.polling=true;try{
     const ev=await invoke<FileEvent|null>('sftp_poll',{id:tab.id});if(!ev)return;
     if(ev.kind==='directory'){tab.path=ev.path??'.';path.value=tab.path;list.replaceChildren();for(const entry of ev.entries??[]) {
       const name=entry.name;if(name==='.'||name==='..')continue;
-      const b=button((entry.dir?'📁 ':'')+name,()=>entry.dir?load(join(tab.path,name)):invoke('sftp_download',{id:tab.id,path:join(tab.path,name)}));b.className='file';list.append(b);
-    }}else if(ev.kind==='downloaded'&&ev.bytes){const url=URL.createObjectURL(new Blob([new Uint8Array(ev.bytes)]));const a=document.createElement('a');a.href=url;a.download=ev.remote?.split('/').pop()??'download';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);}
+      const remote=join(tab.path,name);
+      const b=button((entry.dir?'📁 ':'')+name,async()=>{
+        if(entry.dir)return load(remote);
+        if(!confirm('Download '+remote+' to Downloads? Existing files will be kept.'))return;
+        await invoke('sftp_download',{id:tab.id,path:remote});
+        status('Downloading '+name+'…');
+      });
+      b.className='file';
+      list.append(b);
+    }}else if(ev.kind==='downloaded')status('Saved to '+ev.path);
     else if(ev.kind==='uploaded'){status('File uploaded');await load(tab.path);}
     else if(ev.kind==='failed')status(ev.message??'SFTP failed');
   }catch(error){report(error);}finally{tab.polling=false;}},180);
@@ -158,7 +208,7 @@ function makeAgentPanel(session:string|null) {
   function render(result:AgentResult) {
     transcript.replaceChildren();approvals.replaceChildren();
     for(const message of result.messages){const item=document.createElement('div');item.className='message '+message.role;const label=document.createElement('strong');label.textContent=message.role;const text=document.createElement('pre');text.textContent=message.text;item.append(label,text);transcript.append(item);}
-    if(result.last_result){const out=document.createElement('pre');out.className='output';out.textContent='Local command result • exit '+String(result.last_result.status)+(result.last_result.truncated?' • truncated':'')+'\n'+result.last_result.stdout+'\n'+result.last_result.stderr;transcript.append(out);}
+    if(result.last_result){const out=document.createElement('pre');out.className='output';out.textContent='SSH command result • exit '+String(result.last_result.status)+(result.last_result.truncated?' • truncated':'')+'\n'+result.last_result.stdout+'\n'+result.last_result.stderr;transcript.append(out);}
     if(result.pending&&session){const pending=result.pending;const desc=document.createElement('pre');desc.textContent=pending.target_label+'\n'+pending.command;approvals.append(desc);for(const [label,decision] of [['Allow once','allow'],['Always for this chat','always'],['Deny','deny']])approvals.append(button(label,async()=>{approvals.replaceChildren();const answer=await invoke<AgentResult>('ai_decide',{session,id:pending.id,decision});render(answer);}));}
     transcript.scrollTop=transcript.scrollHeight;
   }
@@ -168,6 +218,19 @@ el('sessions').onclick=()=>showProfile(currentProfile);
 el('chat').onclick=()=>{if(!chatPanel){chatPanel=makeAgentPanel(null);chatPanel.classList.add('full-chat');el('views').append(chatPanel);}selectView('chat');};
 el('add').onclick=()=>editProfile(null);
 el('provider').onclick=()=>{const d=modal('AI provider');const endpoint=field('OpenAI-compatible base URL','text','http://127.0.0.1:11434/v1'),model=field('Model'),token=field('API token (optional)','password'),cloud=field('Allow HTTPS remote provider','checkbox');modalButtons(d,'Save provider',async()=>{try{await invoke('ai_config',{endpoint:endpoint.value,model:model.value,cloud:cloud.checked,token:token.value});}finally{token.value='';}status('AI provider saved.');});};
-el('vault').onclick=()=>{if(overview.storage==='unlocked'){void invoke('vault_lock').then(()=>{chatPanel?.remove();chatPanel=null;for(const tab of tabs.values()){tab.agent?.remove();tab.agent=undefined;}if(selected==='chat')showProfile(currentProfile);return refresh();}).catch(report);return;}const d=modal('Secure storage');const password=field(overview.setup?'Create master password (minimum 8 bytes)':'Master password','password');const confirmation=overview.setup?field('Confirm master password','password'):null;modalButtons(d,'Unlock',async()=>{try{await invoke('vault_unlock',{password:password.value,confirmation:confirmation?.value??''});}finally{password.value='';if(confirmation)confirmation.value='';}await refresh();});};
-el('history').onclick=()=>{const d=modal('Connection history');for(const item of overview.history){const p=document.createElement('p');p.textContent=item.profile_name+' · '+new Date(Number(item.launched_at)*1000).toLocaleString();d.append(p);}d.append(button('Close',()=>d.close()));};
+el('vault').onclick=()=>{if(overview.storage==='unlocked'){void invoke('vault_lock').then(()=>{chatPanel?.remove();chatPanel=null;for(const tab of tabs.values()){tab.agent?.remove();tab.agent=undefined;}if(selected==='chat')showProfile(currentProfile);else renderTabs();return refresh();}).catch(report);return;}const d=modal('Secure storage');const password=field(overview.setup?'Create master password (minimum 8 bytes)':'Master password','password');const confirmation=overview.setup?field('Confirm master password','password'):null;modalButtons(d,'Unlock',async()=>{try{await invoke('vault_unlock',{password:password.value,confirmation:confirmation?.value??''});}finally{password.value='';if(confirmation)confirmation.value='';}await refresh();});};
+el('history').onclick=()=>{
+  const d=modal('Connection history');
+  const list=document.createElement('div');
+  list.textContent='Loading…';
+  d.append(list,button('Close',()=>d.close()));
+  void invoke<Overview>('overview').then(({history})=>{
+    list.textContent=history.length?'':'No connections yet.';
+    for(const item of history.reverse()){
+      const p=document.createElement('p');
+      p.textContent=item.profile_name+' · '+new Date(Number(item.launched_at)*1000).toLocaleString();
+      list.append(p);
+    }
+  }).catch(error=>{list.textContent=String(error);});
+};
 showProfile(null);void refresh().catch(report);

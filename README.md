@@ -25,6 +25,8 @@ Build the webview assets and native binaries:
     cargo test --workspace
     cargo build --release -p eiksy-desktop -p eiksy-cli
 
+Cargo builds embed `frontend/dist` by default. Rebuild the frontend before compiling the desktop app. For live development, run `npm run dev --prefix frontend -- --host 127.0.0.1 --port 1420 --strictPort` and `cargo run -p eiksy-desktop --no-default-features` in separate terminals.
+
 Windows requires MSVC and the WebView2 runtime. SSH Kerberos uses native Linux GSSAPI and Windows SSPI. macOS Kerberos is not supported.
 
 ## Capabilities and acceptance status

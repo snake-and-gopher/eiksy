@@ -48,7 +48,11 @@ async fn exchanges_kerberos_context_and_verifies_client_mic() {
 
     let mut initiator = LinuxGssapiProvider::new(&host).unwrap();
     let first = initiator
-        .step(Some(GSS_MECH_KRB5.to_vec()), None, Vec::new())
+        .step(
+            Some(LinuxGssapiProvider::offered_mechanisms().remove(0)),
+            None,
+            Vec::new(),
+        )
         .await
         .expect("initiator must create its initial Kerberos token");
 

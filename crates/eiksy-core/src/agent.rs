@@ -88,6 +88,38 @@ pub fn configure_provider(
         .set_secret(PROVIDER, &payload)
         .map_err(|e| e.to_string())
 }
+/// The webview may read the saved settings but never the provider token.
+pub fn provider_settings(app: &AppWorkspace) -> Result<Option<ProviderConfig>> {
+    let Some(bytes) = app
+        .storage
+        .get_secret(PROVIDER)
+        .map_err(|e| e.to_string())?
+    else {
+        return Ok(None);
+    };
+    let (config, _): (ProviderConfig, serde::de::IgnoredAny) =
+        serde_json::from_slice(&bytes).map_err(|_| "invalid provider configuration")?;
+    Ok(Some(config))
+}
+
+pub fn update_provider(
+    app: &mut AppWorkspace,
+    config: ProviderConfig,
+    token: Option<Zeroizing<Vec<u8>>>,
+) -> Result<()> {
+    let token = match token {
+        Some(value) => value,
+        None => {
+            let (old, token) = configuration(app)?;
+            if !token.is_empty() && old.endpoint != config.endpoint {
+                return Err("Re-enter the token or clear it for the new endpoint".into());
+            }
+            token
+        }
+    };
+    configure_provider(app, config, token)
+}
+
 fn configuration(app: &AppWorkspace) -> Result<(ProviderConfig, Zeroizing<Vec<u8>>)> {
     let bytes = app
         .storage

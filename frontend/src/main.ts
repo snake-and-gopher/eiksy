@@ -4,20 +4,42 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import './style.css';
 
-type Profile = { id: string; name: string; host: string; port: number; username: string; authentication: string; jump?: string; last?: string };
+type Profile = { id: string; name: string; host: string; port: number; username: string; authentication: string; identity?:string; fileKey:boolean; hasPassphrase:boolean; jump?: string; last?: string };
 type Overview = { profiles: Profile[]; storage: string; notice: string; setup?: boolean; history: {profile_name:string; launched_at:string}[] };
 type Connect = {session?:string; profile?:string; mode?:string; trust?:{host:string;port:number;fingerprint:string};denied?:boolean;warning?:string};
 type AgentResult = {messages:{role:string;text:string}[];pending?:{id:string;command:string;target_label:string};audit:{target:string;operation_hash:string;outcome:string}[];last_result?:{status:number;stdout:string;stderr:string;truncated:boolean}};
 type ShellEvent = {kind:string;bytes?:number[];text?:string;status?:number;error?:string};
 type FileEvent = {kind:string;path?:string;entries?:{name:string;dir:boolean;size:number}[];message?:string};
-type Tab = {id:string;profile:string;mode:string;panel:HTMLElement;terminal?:Terminal;fit?:FitAddon;path:string;closed:boolean;polling:boolean;cleanup?:()=>void;agent?:HTMLElement};
+type Tab = {id:string;profile:string;mode:string;panel:HTMLElement;terminal?:Terminal;fit?:FitAddon;path:string;closed:boolean;polling:boolean;cleanup?:()=>void};
 declare global { interface Window { __TAURI__?: {core:{invoke:<T>(command:string,args?:Record<string,unknown>)=>Promise<T>}} } }
 const invoke = <T>(command:string,args:Record<string,unknown>={}) => {
   if (!window.__TAURI__) return Promise.reject(new Error('Run Eiksy in its desktop application.'));
   return window.__TAURI__.core.invoke<T>(command,args);
 };
 const app = document.querySelector<HTMLDivElement>('#app')!;
-app.innerHTML = '<aside><div class="brand">Eiksy<span>SSH & AI</span></div><nav><button id="sessions">Sessions</button><button id="chat">AI</button></nav><div class="sidebar-head"><span>SSH profiles</span><button id="add" title="Add profile">+</button></div><div id="profiles"></div><div class="side-bottom"><button id="vault">Unlock</button><button id="provider">AI provider</button><button id="history">History</button></div></aside><main><header><div id="tabs"></div><div id="actions"></div></header><div id="views"></div><div id="status" role="status"></div></main><dialog id="modal"></dialog>';
+app.innerHTML = `
+<aside>
+  <div class="brand">Eiksy<span>SSH &amp; AI</span></div>
+  <nav><button id="sessions">Sessions</button><button id="chat">AI</button></nav>
+  <div id="directory">
+    <div class="sidebar-head"><span>SSH profiles</span>
+      <button id="forward" title="Port forwarding" aria-label="Port forwarding">⚙</button>
+      <button id="add" title="Add profile">+</button>
+    </div>
+    <div id="profiles"></div>
+  </div>
+  <div id="ai-side" hidden>
+    <div class="sidebar-head"><span>AI chat</span><button id="provider" title="AI settings" aria-label="AI settings">⚙</button></div>
+    <p>For commands, open AI inside a connected session.</p>
+  </div>
+  <div class="side-bottom"><button id="history">History</button><button id="vault">Unlock</button></div>
+</aside>
+<main>
+  <header><div id="tabs"></div><div id="actions"></div></header>
+  <div id="tools" hidden></div>
+  <div id="views"><section class="welcome" id="notice" hidden></section></div>
+  <div id="status" role="status"></div>
+</main><dialog id="modal"></dialog>`;
 const el = <T extends HTMLElement=HTMLElement>(id:string) => document.getElementById(id) as T;
 const button = (text:string,action:()=>void|Promise<void>) => {
   const b=document.createElement('button');b.textContent=text;b.onclick=()=>{void Promise.resolve().then(action).catch(report);};return b;
@@ -25,7 +47,7 @@ const button = (text:string,action:()=>void|Promise<void>) => {
 const status=(text:string)=>{el('status').textContent=text;};
 const report=(error:unknown)=>status(String(error));
 let overview: Overview={profiles:[],storage:'locked',notice:'',history:[]};
-const tabs=new Map<string,Tab>();
+
 let selected:string|null=null;
 let currentProfile:Profile|null=null;
 let chatPanel:HTMLElement|null=null;
@@ -38,7 +60,7 @@ el<HTMLDialogElement>('modal').onclose=()=>{
   if(!dialog.open)dialog.replaceChildren();
 };
 function modal(title:string):HTMLDialogElement {
-  const dialog=el<HTMLDialogElement>('modal');dialog.replaceChildren();
+  const dialog=el<HTMLDialogElement>('modal');dialog.oncancel=null;dialog.replaceChildren();
   const h=document.createElement('h2');h.textContent=title;dialog.append(h);
   if(!dialog.open)dialog.showModal();return dialog;
 }
@@ -70,43 +92,177 @@ async function refresh() {
   el('vault').textContent=overview.storage==='unlocked'?'Lock vault':'Unlock vault';
   if(overview.notice)status(overview.notice);
 }
+type Mode='shell'|'sftp';
+type View=Mode|'agent';
+type Workspace={
+  key:string; profile:Profile; view:View; channels:Partial<Record<Mode,Tab>>;
+  loading:boolean; errors:Partial<Record<Mode,string>>; anchor?:string; agent?:HTMLElement;
+};
+const groups=new Map<string,Workspace>();
+let serial=0;
+let lastSession:string|null=null;
+let queue=Promise.resolve();
 function renderProfiles() {
   const list=el('profiles');list.replaceChildren();
   for(const p of overview.profiles) {
+    const row=document.createElement('div');
+    row.className='profile-row';
     const b=button(p.name,()=>{currentProfile=p;showProfile(p);});
-    const small=document.createElement('small');small.textContent=p.username+'@'+p.host+':'+p.port;b.append(small);b.className='profile';list.append(b);
+    b.title='Double-click to connect · '+p.username+'@'+p.host+':'+p.port;
+    b.ondblclick=()=>startSession(p,'shell');
+    b.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();startSession(p,'shell');}};
+    const small=document.createElement('small');
+    small.textContent=p.username+'@'+p.host+':'+p.port;
+    b.append(small);b.className='profile';
+    const files=button('SFTP',()=>startSession(p,'sftp'));
+    files.addEventListener('click',e=>{if(e.detail>1)e.stopImmediatePropagation();},true);
+    files.title='Connect and open files';
+    row.append(b,files);list.append(row);
   }
 }
+
 function selectView(id:string|null) {
   selected=id;
-  for(const [key,tab] of tabs)tab.panel.hidden=key!==id;
-  if(chatPanel)chatPanel.hidden=id!=='chat';
-  const welcome=el('welcome');if(welcome)welcome.hidden=id!==null;
+  const group=id?groups.get(id):undefined;
+  if(id!=='chat')lastSession=id;
+  if(group)currentProfile=group.profile;
+  for(const g of groups.values()){
+    for(const t of Object.values(g.channels))t.panel.hidden=g!==group||g.view!==t.mode;
+    if(g.agent)g.agent.hidden=g!==group||g.view!=='agent';
+  }
+  const chat=id==='chat';
+  el('sessions').classList.toggle('active',!chat);
+  el('chat').classList.toggle('active',chat);
+  el('directory').hidden=chat;
+  el('ai-side').hidden=!chat;
+  el('welcome').hidden=id!==null;
+  el('notice').hidden=true;
+  if(chatPanel)chatPanel.hidden=!chat;
   renderTabs();
-  if(id&&tabs.has(id))requestAnimationFrame(()=>tabs.get(id)?.fit?.fit());
+  if(!group)return;
+  if(group.view==='agent'&&group.anchor){
+    if(!group.agent){
+      group.agent=makeAgentPanel(group.anchor);
+      group.agent.classList.add('full-chat');
+      el('views').append(group.agent);
+    }
+    return;
+  }
+  const mode=group.view==='agent'?'shell':group.view;
+  const tab=group.channels[mode];
+  if(tab){
+    if(mode==='shell')requestAnimationFrame(()=>{
+      if(!tab.panel.hidden&&!tab.closed){tab.fit?.fit();tab.terminal?.focus();}
+    });
+    return;
+  }
+  const notice=el('notice');
+  notice.hidden=false;
+  const text=document.createElement('p');
+  text.textContent=group.errors[mode]??(group.loading?'Connecting to '+group.profile.host+'…':'Connection unavailable');
+  notice.replaceChildren(text);
+  if(!group.loading){
+    notice.append(button('Retry',()=>schedule(group,mode)));
+    if(!group.anchor)notice.append(button('Authentication',async()=>{
+      await closeGroup(group);
+      authProfile(group.profile);
+    }));
+  }
 }
-function renderTabs() {
+
+async function closeGroup(g:Workspace){
+  if(!groups.delete(g.key))return;
+  g.agent?.remove();
+  const channels=Object.values(g.channels);
+  for(const tab of channels){
+    tab.closed=true;tab.cleanup?.();tab.terminal?.dispose();tab.panel.remove();
+  }
+  const next=groups.keys().next().value??null;
+  if(lastSession===g.key)lastSession=next;
+  if(selected===g.key){
+    if(next)selectView(next);else showProfile(g.profile);
+  }else renderTabs();
+  await Promise.all(channels.map(t=>invoke('session_close',{id:t.id})));
+}
+
+function renderTabs(){
   const root=el('tabs');root.replaceChildren();
-  for(const [id,tab] of tabs) {
+  for(const g of groups.values()){
     const wrap=document.createElement('div');wrap.className='tab';
-    const open=button(tab.profile+(tab.mode==='sftp'?' · Files':''),()=>selectView(id));if(selected===id)open.className='active';
-    wrap.append(open,button('×',async()=>{tab.closed=true;tab.cleanup?.();tab.terminal?.dispose();tab.panel.remove();tabs.delete(id);if(selected===id)selectView(tabs.keys().next().value??null);else renderTabs();await invoke('session_close',{id});}));root.append(wrap);
+    const open=button(g.profile.name,()=>selectView(g.key));
+    open.title=g.profile.username+'@'+g.profile.host;
+    if(selected===g.key)open.className='active';
+    const close=button('×',()=>closeGroup(g));
+    close.title='Close '+g.profile.name+' and its forwards';
+    wrap.append(open,close);root.append(wrap);
   }
-  if(chatPanel)root.append(button('AI chat',()=>selectView('chat')));
+  if(!groups.size)root.textContent=selected==='chat'?'AI chat':'Sessions';
   const actions=el('actions');actions.replaceChildren();
-  if(selected&&tabs.has(selected)) {
-    const tab=tabs.get(selected)!;
-    actions.append(button('Agent',()=>{if(tab.agent){tab.agent.hidden=!tab.agent.hidden;}else{tab.agent=makeAgentPanel(tab.id);tab.panel.append(tab.agent);}}));
-  } else if(currentProfile&&selected===null) {
-    actions.append(button('Edit',()=>editProfile(currentProfile!)),button('Authentication',()=>authProfile(currentProfile!)),button('Delete',async()=>{if(!confirm('Delete this profile?'))return;await invoke('profile_remove',{id:currentProfile!.id});currentProfile=null;await refresh();showProfile(null);}));
+  const current=selected?groups.get(selected):undefined;
+  if(current){
+    const detail=document.createElement('small');
+    detail.textContent=current.profile.username+'@'+current.profile.host;
+    actions.append(detail);
+  }else if(currentProfile&&selected===null){
+    const p=currentProfile;
+    actions.append(button('Edit',()=>editProfile(p)),button('Authentication',()=>authProfile(p)),button('Delete',async()=>{
+      if(!confirm('Delete this profile?'))return;
+      await invoke('profile_remove',{id:p.id});currentProfile=null;await refresh();showProfile(null);
+    }));
+  }
+  const sub=el('tools');sub.replaceChildren();sub.hidden=!current;
+  if(current){
+    for(const [view,label] of [['shell','Terminal'],['sftp','SFTP'],['agent','AI']] as const){
+      const b=button(label,()=>{current.view=view;selectView(current.key);});
+      b.classList.toggle('active',current.view===view);
+      sub.append(b);
+    }
+    const gear=button('⚙',()=>current.view==='agent'?aiSettings():forwardSettings());
+    gear.title=current.view==='agent'?'AI settings':'Port forwarding';
+    sub.append(gear);
   }
 }
+
+function startSession(profile:Profile,mode:Mode){
+  const group:Workspace={key:'workspace-'+(++serial),profile,view:mode,channels:{},errors:{},loading:false};
+  groups.set(group.key,group);
+  schedule(group,mode);
+}
+
+// Serialize trust prompts because the native workspace holds one pending host key.
+function schedule(g:Workspace,first:Mode){
+  if(g.loading)return;
+  g.loading=true;g.errors={};selectView(g.key);
+  queue=queue.then(async()=>{
+    for(const mode of [first,first==='shell'?'sftp':'shell'] as Mode[]){
+      if(!groups.has(g.key)||g.channels[mode])continue;
+      try{
+        const tab=await connect(g,mode);
+        if(!tab)break;
+        g.channels[mode]=tab;
+        g.anchor??=tab.id;
+        if(mode==='shell')openShell(tab);else openFiles(tab);
+      }catch(error){
+        g.errors[mode]=String(error);
+        if(!g.anchor){
+          g.errors.shell=g.errors.sftp=String(error);
+          break;
+        }
+      }
+      if(selected===g.key)selectView(g.key);
+    }
+  }).catch(report).finally(()=>{
+    g.loading=false;
+    if(selected===g.key)selectView(g.key);
+  });
+}
+
 function showProfile(profile:Profile|null) {
   let panel=el('welcome');
   if(!panel){panel=document.createElement('section');panel.id='welcome';panel.className='welcome';el('views').append(panel);}
   panel.replaceChildren();const heading=document.createElement('h1');heading.textContent=profile?.name??'Connect to a host';panel.append(heading);
-  if(profile){const detail=document.createElement('p');detail.textContent=profile.username+'@'+profile.host+':'+profile.port+' · '+profile.authentication;panel.append(detail,button('Open terminal',()=>connect(profile,'shell')),button('Browse files',()=>connect(profile,'sftp')));}
-  else{const p=document.createElement('p');p.textContent='Select a saved SSH profile or create a new one.';panel.append(p,button('Add profile',()=>editProfile(null)));}
+  if(profile){const detail=document.createElement('p');detail.textContent=profile.username+'@'+profile.host+':'+profile.port+' · '+(profile.fileKey?'Private key · '+profile.identity:profile.authentication.replace('_',' '));panel.append(detail,button('Open terminal',()=>startSession(profile,'shell')),button('Browse files',()=>startSession(profile,'sftp')));}
+  else{const p=document.createElement('p');p.textContent='Double-click a profile for a terminal, or choose SFTP to open files first.';panel.append(p,button('Add profile',()=>editProfile(null)));}
   selectView(null);
 }
 function editProfile(p:Profile|null) {
@@ -135,23 +291,58 @@ function editProfile(p:Profile|null) {
 }
 function authProfile(p:Profile) {
   const d=modal('SSH authentication');
-  const method=document.createElement('select');for(const [v,t] of [['agent','SSH agent'],['password','Password'],['private_key','Private key'],['gssapi','Kerberos']]){const opt=document.createElement('option');opt.value=v;opt.textContent=t;method.append(opt);}method.value=p.authentication;d.append(method);
-  const secret=field('Password','password');const key=document.createElement('input');key.type='file';d.append(key);const pass=field('Private key passphrase','password');
-  const update=()=>{secret.parentElement!.hidden=method.value!=='password';key.hidden=method.value!=='private_key';pass.parentElement!.hidden=method.value!=='private_key';};method.onchange=update;update();
-  modalButtons(d,'Save',async()=>{let value=method.value==='password'?secret.value:''; if(method.value==='private_key'){const f=key.files?.[0];if(!f||f.size>1024*1024)throw new Error('Choose a private key up to 1 MiB');value=await f.text();}try{await invoke('profile_auth',{id:p.id,method:method.value,secret:value,passphrase:method.value==='private_key'?pass.value:''});}finally{secret.value='';pass.value='';value='';}await refresh();currentProfile=overview.profiles.find(x=>x.id===p.id)??null;showProfile(currentProfile);});
+  const method=document.createElement('select');
+  if(p.identity)method.add(new Option('Private key · '+p.identity,'identity_file'));
+  for(const [value,title] of [['agent','SSH agent'],['password','Password'],['private_key','Private key · choose file'],['gssapi','Kerberos']]){
+    method.add(new Option(title,value));
+  }
+  method.value=p.fileKey?'identity_file':p.authentication;
+  d.append(method);
+  const secret=field('Password','password');
+  const key=field('Key file','file');
+  const pass=field('Private key passphrase','password');
+  const clear=field('Remove saved passphrase','checkbox');
+  const update=()=>{
+    secret.parentElement!.hidden=method.value!=='password';
+    key.parentElement!.hidden=method.value!=='private_key';
+    pass.parentElement!.hidden=!['identity_file','private_key'].includes(method.value);
+    clear.parentElement!.hidden=method.value!=='identity_file'||!p.hasPassphrase;
+    pass.disabled=method.value==='identity_file'&&clear.checked;
+  };
+  clear.onchange=method.onchange=update;update();
+  modalButtons(d,'Save',async()=>{
+    let value=method.value==='password'?secret.value:'';
+    const imported=method.value==='identity_file';
+    if(imported&&p.fileKey&&!pass.value&&!clear.checked)return;
+    if(method.value==='private_key'){
+      const f=key.files?.[0];
+      if(!f||f.size>1024*1024)throw new Error('Choose a private key up to 1 MiB');
+      value=await f.text();
+    }
+    try{
+      await invoke('profile_auth',{id:p.id,method:method.value,secret:value,
+        passphrase:method.value==='private_key'||(imported&&!clear.checked)?pass.value:''});
+    }finally{secret.value='';pass.value='';value='';}
+    await refresh();
+    currentProfile=overview.profiles.find(x=>x.id===p.id)??null;
+    showProfile(currentProfile);
+  });
 }
-async function connect(p:Profile,mode:string) {
-  let reply=await invoke<Connect>('session_connect',{id:p.id,mode});
+async function connect(g:Workspace,mode:Mode) {
+  const p=g.profile;
+  let reply=await invoke<Connect>('session_connect',{id:p.id,mode,anchor:g.anchor??null});
   for(let i=0;reply.trust&&i<16;i++) {
     const key=reply.trust;
-    const allow=confirm('Unknown host key for '+key.host+':'+key.port+'\n'+key.fingerprint+'\nVerify the fingerprint independently. Trust this key?');
+    const allow=groups.has(g.key)&&confirm('Unknown host key for '+key.host+':'+key.port+'\n'+key.fingerprint+'\nVerify the fingerprint independently. Trust this key?');
     reply=await invoke<Connect>('approve_host',{fingerprint:key.fingerprint,allow});
-    if(!allow)return;
+    if(!allow)throw new Error('Host key not approved.');
   }
-  if(!reply.session){status('Connection not established');return;}
-  const panel=document.createElement('section');panel.className='session-view';el('views').append(panel);
+  if(!reply.session)throw new Error('Connection not established');
+  if(!groups.has(g.key)){await invoke('session_close',{id:reply.session});return;}
+  const panel=document.createElement('section');panel.className='session-view';panel.hidden=true;el('views').append(panel);
   const tab:Tab={id:reply.session,profile:reply.profile??p.name,mode,panel,path:'.',closed:false,polling:false};
-  tabs.set(tab.id,tab);if(mode==='shell')openShell(tab);else openFiles(tab);selectView(tab.id);if(reply.warning)status(reply.warning);
+  if(reply.warning)status(reply.warning);
+  return tab;
 }
 function openShell(tab:Tab) {
   const holder=document.createElement('div');holder.className='terminal';tab.panel.append(holder);
@@ -199,7 +390,12 @@ function openFiles(tab:Tab) {
 const join=(parent:string,name:string)=>parent.replace(/\/$/,'')+'/'+name;
 function makeAgentPanel(session:string|null) {
   const panel=document.createElement('div');panel.className='agent';
-  const header=document.createElement('div');header.className='agent-head';header.textContent=session?'Session agent':'AI chat · tools disabled';
+  const header=document.createElement('div');header.className='agent-head';header.textContent=session?'Eiksy · Session agent':'AI chat · tools disabled';
+  if(overview.storage!=='unlocked'){
+    const note=document.createElement('p');note.textContent='Unlock the vault to use AI and manage your provider.';
+    panel.append(header,note,button('Unlock vault',()=>el('vault').click()));
+    return panel;
+  }
   const transcript=document.createElement('div');transcript.className='transcript';
   const request=document.createElement('textarea');request.placeholder='Describe what you need…';
   const approvals=document.createElement('div');approvals.className='approvals';
@@ -214,11 +410,89 @@ function makeAgentPanel(session:string|null) {
   }
   panel.append(header,reset,transcript,approvals,request,send);void invoke<AgentResult>('ai_snapshot',{session}).then(render).catch(report);return panel;
 }
-el('sessions').onclick=()=>showProfile(currentProfile);
-el('chat').onclick=()=>{if(!chatPanel){chatPanel=makeAgentPanel(null);chatPanel.classList.add('full-chat');el('views').append(chatPanel);}selectView('chat');};
+function clearAgents(){
+  chatPanel?.remove();chatPanel=null;
+  for(const g of groups.values()){g.agent?.remove();g.agent=undefined;}
+}
+function openChat(){
+  if(!chatPanel){chatPanel=makeAgentPanel(null);chatPanel.classList.add('full-chat');el('views').append(chatPanel);}
+  selectView('chat');
+}
+type Provider={endpoint:string;model:string;cloud:boolean};
+async function aiSettings(){
+  const d=modal('AI settings');
+
+  if(overview.storage!=='unlocked'){
+    const p=document.createElement('p');p.textContent='Unlock the vault to configure the provider.';
+    d.append(p,button('Unlock vault',()=>{d.close();el('vault').click();}),button('Close',()=>d.close()));
+    return;
+  }
+  const title=d.firstChild;
+  const saved=await invoke<Provider|null>('ai_settings').catch(e=>{if(title===d.firstChild)d.close();throw e;});
+  if(!d.open||title!==d.firstChild)return;
+  const endpoint=field('OpenAI-compatible base URL','text',saved?.endpoint??'http://127.0.0.1:11434/v1');
+  const model=field('Model','text',saved?.model??'');
+  const token=field(saved?'API token · leave blank to keep':'API token (optional)','password');
+  const clear=saved?field('Clear saved token','checkbox'):null;
+  const cloud=field('Allow remote HTTPS provider','checkbox');cloud.checked=saved?.cloud??false;
+  modalButtons(d,'Save settings',async()=>{
+    try{
+      await invoke('ai_config',{endpoint:endpoint.value.trim(),model:model.value.trim(),cloud:cloud.checked,
+        token:clear?.checked?'':token.value||(saved?null:'')});
+    }finally{token.value='';}
+    clearAgents();
+    if(selected==='chat')openChat();else selectView(selected);
+    status('AI settings saved.');
+  });
+}
+
+type Rule={port:number;target:[string,number]|null;error?:string};
+function forwardSettings(){
+  const d=modal('Port forwarding');
+  const session=document.createElement('select');
+  for(const g of groups.values())if(g.anchor){
+    session.add(new Option(g.profile.name+' · '+g.profile.host+' · '+g.anchor,g.anchor,false,g.key===selected));
+  }
+  const note=document.createElement('p');
+  note.textContent=session.length?'Only this computer (127.0.0.1). Closing the session or locking the vault stops forwarding.':'Open a session first to start forwarding.';
+  d.append(note);
+  if(!session.length){d.append(button('Close',()=>d.close()));return;}
+  const list=document.createElement('div');
+  const type=document.createElement('select');
+  type.add(new Option('Local · TCP','local'));type.add(new Option('Dynamic · SOCKS5','dynamic'));
+  d.append(session,list,type);
+  const local=field('Local port','number');
+  const host=field('Destination host','text','127.0.0.1');
+  const remote=field('Destination port','number');
+  type.onchange=()=>{host.parentElement!.hidden=remote.parentElement!.hidden=type.value==='dynamic';};
+  const error=document.createElement('p');error.setAttribute('role','alert');
+  const update=async(action:string,port:number|null=null)=>{
+    error.textContent='';
+    const id=session.value;
+    try{
+      const target=action==='start'&&type.value==='local'?[host.value.trim(),Number(remote.value)]:null;
+      const rules=await invoke<Rule[]>('port_rules',{session:id,action,port,target});
+      if(session.value!==id)return;
+      list.replaceChildren();
+      for(const rule of rules){
+        const row=document.createElement('p');
+        row.textContent='127.0.0.1:'+rule.port+' → '+(rule.target?.join(':')??'SOCKS5')+' ';
+        row.append(button('Stop',()=>update('stop',rule.port)));
+        if(rule.error)row.append(' Last error: '+rule.error);
+        list.append(row);
+      }
+    }catch(e){error.textContent=String(e);}
+  };
+  session.onchange=()=>{list.replaceChildren();void update('list');};
+  d.append(error,button('Start',()=>update('start',Number(local.value))),button('Refresh',()=>update('list')),button('Close',()=>d.close()));
+  void update('list');
+}
+el('sessions').onclick=()=>selectView(lastSession);
+el('chat').onclick=openChat;
 el('add').onclick=()=>editProfile(null);
-el('provider').onclick=()=>{const d=modal('AI provider');const endpoint=field('OpenAI-compatible base URL','text','http://127.0.0.1:11434/v1'),model=field('Model'),token=field('API token (optional)','password'),cloud=field('Allow HTTPS remote provider','checkbox');modalButtons(d,'Save provider',async()=>{try{await invoke('ai_config',{endpoint:endpoint.value,model:model.value,cloud:cloud.checked,token:token.value});}finally{token.value='';}status('AI provider saved.');});};
-el('vault').onclick=()=>{if(overview.storage==='unlocked'){void invoke('vault_lock').then(()=>{chatPanel?.remove();chatPanel=null;for(const tab of tabs.values()){tab.agent?.remove();tab.agent=undefined;}if(selected==='chat')showProfile(currentProfile);else renderTabs();return refresh();}).catch(report);return;}const d=modal('Secure storage');const password=field(overview.setup?'Create master password (minimum 8 bytes)':'Master password','password');const confirmation=overview.setup?field('Confirm master password','password'):null;modalButtons(d,'Unlock',async()=>{try{await invoke('vault_unlock',{password:password.value,confirmation:confirmation?.value??''});}finally{password.value='';if(confirmation)confirmation.value='';}await refresh();});};
+el('provider').onclick=()=>void aiSettings().catch(report);
+el('forward').onclick=forwardSettings;
+el('vault').onclick=()=>{if(overview.storage==='unlocked'){void invoke('vault_lock').then(()=>{clearAgents();if(selected==='chat')showProfile(currentProfile);else {const g=selected?groups.get(selected):null;if(g?.view==='agent')g.view=g.channels.shell?'shell':'sftp';selectView(selected);}return refresh();}).catch(report);return;}const d=modal('Secure storage');const password=field(overview.setup?'Create master password (minimum 8 bytes)':'Master password','password');const confirmation=overview.setup?field('Confirm master password','password'):null;modalButtons(d,'Unlock',async()=>{try{await invoke('vault_unlock',{password:password.value,confirmation:confirmation?.value??''});}finally{password.value='';if(confirmation)confirmation.value='';}await refresh();clearAgents();status('Vault unlocked.');if(selected==='chat')openChat();else selectView(selected);});};
 el('history').onclick=()=>{
   const d=modal('Connection history');
   const list=document.createElement('div');

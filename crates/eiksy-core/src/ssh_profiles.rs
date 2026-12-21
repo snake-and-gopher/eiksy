@@ -1,7 +1,7 @@
 //! Convert imported OpenSSH entries into native profiles and resolve jump routes.
 //!
 //! Imported credentials are never copied. An explicit GSSAPI setting selects
-//! Kerberos; otherwise new profiles use the agent.
+//! Kerberos. IdentityFile selects file authentication, with no key bytes in JSON.
 use crate::{
     sessions::{SessionProfile, SshAuthenticationMethod},
     ssh_config::{parse_openssh_config, SshConfigEntry},
@@ -69,7 +69,24 @@ fn profile_from_entry(entry: SshConfigEntry) -> SessionProfile {
     if let Some(enabled) = entry.gssapi_authentication {
         options.insert("ssh.gssapi_authentication".to_owned(), enabled.to_string());
     }
-    for (index, path) in entry.identity_files.into_iter().enumerate() {
+    if entry.identities_only == Some(true) {
+        options.insert("ssh.identities_only".into(), "true".into());
+    }
+    if entry
+        .identity_files
+        .iter()
+        .any(|p| p.to_string_lossy().eq_ignore_ascii_case("none"))
+    {
+        options.insert("ssh.no_default_keys".into(), "true".into());
+    }
+    for (index, path) in entry
+        .identity_files
+        .into_iter()
+        .filter(|path| {
+            !path.as_os_str().is_empty() && !path.to_string_lossy().eq_ignore_ascii_case("none")
+        })
+        .enumerate()
+    {
         options.insert(
             format!("ssh.identity_file.{index}"),
             path.to_string_lossy().into_owned(),
@@ -85,6 +102,8 @@ fn profile_from_entry(entry: SshConfigEntry) -> SessionProfile {
         username: entry.username.unwrap_or_default(),
         authentication_method: if entry.gssapi_authentication == Some(true) {
             SshAuthenticationMethod::Gssapi
+        } else if options.contains_key("ssh.identity_file.0") {
+            SshAuthenticationMethod::PrivateKey
         } else {
             SshAuthenticationMethod::Agent
         },
@@ -122,6 +141,21 @@ pub fn merge_imported_profiles(
             }
             continue;
         }
+        // A stored passphrase belongs to the original file, even on an unchanged host.
+        if current.private_key_passphrase_ref.is_some()
+            && current.secret_ref.is_none()
+            && !current
+                .options
+                .iter()
+                .filter(|(k, _)| k.starts_with("ssh.identity_file."))
+                .eq(incoming
+                    .options
+                    .iter()
+                    .filter(|(k, _)| k.starts_with("ssh.identity_file.")))
+        {
+            conflicts += 1;
+            continue;
+        }
         // Older documents have no override flag. Only follow config changes
         // when the method still matches the previous import.
         let previous_default = if current
@@ -134,7 +168,10 @@ pub fn merge_imported_profiles(
             SshAuthenticationMethod::Agent
         };
         if !has_secrets && !current.options.contains_key(AUTH_OVERRIDE) {
-            if current.authentication_method == previous_default {
+            if current.authentication_method == previous_default
+                || (current.authentication_method == SshAuthenticationMethod::PrivateKey
+                    && current.options.contains_key("ssh.identity_file.0"))
+            {
                 current.authentication_method = incoming.authentication_method;
             } else {
                 current.options.insert(AUTH_OVERRIDE.into(), "true".into());
@@ -148,6 +185,8 @@ pub fn merge_imported_profiles(
         current.options.retain(|key, _| {
             key != PROXY_JUMP_OPTION
                 && key != "ssh.gssapi_authentication"
+                && key != "ssh.identities_only"
+                && key != "ssh.no_default_keys"
                 && !key.starts_with("ssh.identity_file.")
         });
         current.options.extend(incoming.options);
@@ -306,7 +345,7 @@ mod tests {
         assert_eq!(imported.port, 2222);
         assert_eq!(
             imported.authentication_method,
-            SshAuthenticationMethod::Agent
+            SshAuthenticationMethod::PrivateKey
         );
         assert_eq!(
             imported.options.get(PROXY_JUMP_OPTION).map(String::as_str),
@@ -387,4 +426,17 @@ mod tests {
             Err(SshRouteError::MultipleJumpHostsUnsupported)
         );
     }
+}
+
+#[test]
+fn upgrades_legacy_identity_import_and_preserves_manual_agent() {
+    let incoming = import_openssh_profiles("Host box\n IdentityFile ~/.ssh/box");
+    let mut old = incoming.clone();
+    old[0].authentication_method = SshAuthenticationMethod::Agent;
+    let (updated, _) = merge_imported_profiles(&old, incoming.clone());
+    assert_eq!(updated, incoming);
+    old[0].options.insert(AUTH_OVERRIDE.into(), "true".into());
+    assert_eq!(merge_imported_profiles(&old, incoming.clone()).0, old);
+    let plain = import_openssh_profiles("Host box");
+    assert_eq!(merge_imported_profiles(&incoming, plain.clone()).0, plain);
 }

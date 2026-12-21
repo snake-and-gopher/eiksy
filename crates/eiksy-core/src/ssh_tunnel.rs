@@ -180,6 +180,28 @@ fn run_tunnel(
         }
     };
 
+    forward_tcp(
+        upstream,
+        local,
+        destination_host,
+        destination_port,
+        io_timeout,
+        shutdown,
+        |result| ready.send(result).is_ok(),
+    );
+}
+
+/// Serve a connected local socket over a verified SSH connection. Notify the
+/// caller only once the remote direct-tcpip channel has actually opened.
+pub fn forward_tcp(
+    upstream: AuthenticatedSshSession,
+    local: TcpStream,
+    destination_host: &str,
+    destination_port: u16,
+    io_timeout: Duration,
+    shutdown: Arc<AtomicBool>,
+    ready: impl FnOnce(Result<(), ProxyJumpTunnelError>) -> bool,
+) {
     #[cfg(any(target_os = "linux", windows))]
     if let Some(session) = upstream.gssapi() {
         run_gssapi_tunnel(
@@ -195,14 +217,14 @@ fn run_tunnel(
     }
 
     let Some(session) = upstream.session() else {
-        let _ = ready.send(Err(ProxyJumpTunnelError::ForwardChannel));
+        ready(Err(ProxyJumpTunnelError::ForwardChannel));
         return;
     };
     session.set_timeout(io_timeout.as_millis().min(u32::MAX as u128) as u32);
     let mut channel = match session.channel_direct_tcpip(destination_host, destination_port, None) {
         Ok(channel) => channel,
         Err(_) => {
-            let _ = ready.send(Err(ProxyJumpTunnelError::ForwardChannel));
+            ready(Err(ProxyJumpTunnelError::ForwardChannel));
             return;
         }
     };
@@ -210,10 +232,10 @@ fn run_tunnel(
 
     let mut local = local;
     if local.set_nonblocking(true).is_err() {
-        let _ = ready.send(Err(ProxyJumpTunnelError::Forwarding));
+        ready(Err(ProxyJumpTunnelError::Forwarding));
         return;
     }
-    if ready.send(Ok(())).is_err() {
+    if !ready(Ok(())) {
         return;
     }
 
@@ -319,7 +341,7 @@ fn run_gssapi_tunnel(
     destination_port: u16,
     io_timeout: Duration,
     shutdown: Arc<AtomicBool>,
-    ready: mpsc::SyncSender<Result<(), ProxyJumpTunnelError>>,
+    ready: impl FnOnce(Result<(), ProxyJumpTunnelError>) -> bool,
 ) {
     use tokio::time::{sleep, timeout};
 
@@ -337,22 +359,22 @@ fn run_gssapi_tunnel(
         {
             Ok(Ok(channel)) => channel,
             _ => {
-                let _ = ready.send(Err(ProxyJumpTunnelError::ForwardChannel));
+                ready(Err(ProxyJumpTunnelError::ForwardChannel));
                 return;
             }
         };
         if local.set_nonblocking(true).is_err() {
-            let _ = ready.send(Err(ProxyJumpTunnelError::Forwarding));
+            ready(Err(ProxyJumpTunnelError::Forwarding));
             return;
         }
         let mut local = match tokio::net::TcpStream::from_std(local) {
             Ok(stream) => stream,
             Err(_) => {
-                let _ = ready.send(Err(ProxyJumpTunnelError::Forwarding));
+                ready(Err(ProxyJumpTunnelError::Forwarding));
                 return;
             }
         };
-        if ready.send(Ok(())).is_err() {
+        if !ready(Ok(())) {
             return;
         }
         let mut remote = channel.into_stream();

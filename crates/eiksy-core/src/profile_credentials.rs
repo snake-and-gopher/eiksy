@@ -12,6 +12,7 @@ pub const MAX_CREDENTIAL_BYTES: usize = 1024 * 1024;
 
 /// One user-authorized credential change. Never log or serialize this input.
 pub enum ProfileAuthenticationInput {
+    IdentityFile(Option<Zeroizing<Vec<u8>>>),
     Agent,
     Gssapi,
     Password(Zeroizing<Vec<u8>>),
@@ -91,6 +92,18 @@ pub fn save_profile_authentication<K: MasterKeyProvider + Clone>(
         .ok_or(ProfileCredentialError::MissingProfile)?;
 
     match input {
+        ProfileAuthenticationInput::IdentityFile(passphrase) => {
+            if !profile.options.contains_key("ssh.identity_file.0")
+                || passphrase.as_ref().is_some_and(|p| !valid_credential(p))
+            {
+                return Err(ProfileCredentialError::InvalidCredential);
+            }
+            profile.secret_ref = None;
+            profile.private_key_passphrase_ref =
+                passphrase.map(|p| stage_secret(storage, &p)).transpose()?;
+            profile.authentication_method = SshAuthenticationMethod::PrivateKey;
+            profile.options.remove(crate::ssh_profiles::AUTH_OVERRIDE);
+        }
         ProfileAuthenticationInput::Agent => {
             profile.authentication_method = SshAuthenticationMethod::Agent;
             profile.secret_ref = None;
@@ -134,9 +147,11 @@ pub fn save_profile_authentication<K: MasterKeyProvider + Clone>(
             profile.authentication_method = SshAuthenticationMethod::PrivateKey;
         }
     }
-    if profile
-        .options
-        .contains_key(crate::ssh_profiles::CONFIG_MANAGED_OPTION)
+    if !(profile.authentication_method == SshAuthenticationMethod::PrivateKey
+        && profile.secret_ref.is_none())
+        && profile
+            .options
+            .contains_key(crate::ssh_profiles::CONFIG_MANAGED_OPTION)
     {
         profile
             .options
@@ -195,6 +210,36 @@ mod tests {
             AppSettings::default(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn imported_key_requires_storage_only_for_saved_passphrase() {
+        let dir = tempfile::tempdir().unwrap();
+        let profiles = crate::ssh_profiles::import_openssh_profiles(
+            "Host sample\n User tester\n IdentityFile ~/.ssh/box",
+        );
+        let mut workspace =
+            WorkspaceStore::create(dir.path(), profiles, AppSettings::default()).unwrap();
+        let mut storage = SecureStorageManager::new(dir.path(), TestKeyring::default());
+        resolve_ssh_authentication(&workspace.document().sessions[0], &storage).unwrap();
+        storage.initialize().unwrap();
+        for value in [Some(b"secret-passphrase".as_slice()), None] {
+            save_profile_authentication(
+                &mut workspace,
+                &mut storage,
+                "sample",
+                ProfileAuthenticationInput::IdentityFile(value.map(|v| Zeroizing::new(v.to_vec()))),
+            )
+            .unwrap();
+            let saved = WorkspaceStore::open(dir.path()).unwrap();
+            let profile = &saved.document().sessions[0];
+            assert!(profile.secret_ref.is_none());
+            let resolved = resolve_ssh_authentication(profile, &storage).unwrap();
+            assert_eq!(resolved.private_key_passphrase_bytes(), value);
+            assert!(!std::fs::read_to_string(saved.file_path())
+                .unwrap()
+                .contains("secret-passphrase"));
+        }
     }
 
     #[test]

@@ -41,6 +41,9 @@ impl From<SecureStorageManagerError> for SshAuthenticationError {
 ///
 /// Do not log, serialize, clone, cache, or put this value in session state.
 pub enum ResolvedSshAuthentication {
+    IdentityFile {
+        passphrase: Option<Zeroizing<Vec<u8>>>,
+    },
     Agent,
     Password {
         password: Zeroizing<Vec<u8>>,
@@ -70,7 +73,7 @@ impl ResolvedSshAuthentication {
 
     pub fn private_key_passphrase_bytes(&self) -> Option<&[u8]> {
         match self {
-            Self::PrivateKey { passphrase, .. } => {
+            Self::PrivateKey { passphrase, .. } | Self::IdentityFile { passphrase } => {
                 passphrase.as_ref().map(|value| value.as_slice())
             }
             _ => None,
@@ -101,7 +104,10 @@ pub fn validate_ssh_profile(profile: &SessionProfile) -> Result<(), SshAuthentic
             }
         }
         SshAuthenticationMethod::PrivateKey => {
-            validate_reference(profile.secret_ref.as_deref())?;
+            if profile.secret_ref.is_some() || !profile.options.contains_key("ssh.identity_file.0")
+            {
+                validate_reference(profile.secret_ref.as_deref())?;
+            }
             if let Some(reference) = profile.private_key_passphrase_ref.as_deref() {
                 validate_reference(Some(reference))?;
             }
@@ -142,13 +148,6 @@ pub fn resolve_ssh_authentication<K: MasterKeyProvider + Clone>(
         }
         SshAuthenticationMethod::Gssapi => Ok(ResolvedSshAuthentication::Gssapi),
         SshAuthenticationMethod::PrivateKey => {
-            let reference = profile.secret_ref.as_deref().expect("validated reference");
-            let private_key =
-                storage
-                    .get_secret(reference)?
-                    .ok_or(SshAuthenticationError::InvalidProfile(
-                        "private-key secret reference does not exist",
-                    ))?;
             let passphrase = match profile.private_key_passphrase_ref.as_deref() {
                 Some(reference) => Some(storage.get_secret(reference)?.ok_or(
                     SshAuthenticationError::InvalidProfile(
@@ -157,6 +156,15 @@ pub fn resolve_ssh_authentication<K: MasterKeyProvider + Clone>(
                 )?),
                 None => None,
             };
+            let Some(reference) = profile.secret_ref.as_deref() else {
+                return Ok(ResolvedSshAuthentication::IdentityFile { passphrase });
+            };
+            let private_key =
+                storage
+                    .get_secret(reference)?
+                    .ok_or(SshAuthenticationError::InvalidProfile(
+                        "private-key secret reference does not exist",
+                    ))?;
             Ok(ResolvedSshAuthentication::PrivateKey {
                 private_key,
                 passphrase,

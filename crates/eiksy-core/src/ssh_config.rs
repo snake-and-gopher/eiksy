@@ -12,6 +12,7 @@ pub struct SshConfigEntry {
     pub hostname: Option<String>,
     pub username: Option<String>,
     pub port: Option<u16>,
+    pub identities_only: Option<bool>,
     pub identity_files: Vec<PathBuf>,
     pub proxy_jump: Option<String>,
     pub gssapi_authentication: Option<bool>,
@@ -154,6 +155,7 @@ fn entry_from_directives(alias: String, directives: Directives) -> SshConfigEntr
         hostname: directives.first("hostname").map(str::to_owned),
         username: directives.first("user").map(str::to_owned),
         port,
+        identities_only: directives.first("identitiesonly").and_then(parse_bool),
         identity_files: directives
             .values
             .get("identityfile")

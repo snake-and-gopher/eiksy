@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eiksy_core::{
-    agent::{configure_provider, Agent, ProviderConfig, Target},
+    agent::{provider_settings, update_provider, Agent, ProviderConfig, Target},
     app::{delete_profile, save_profile, AppWorkspace},
     profile_credentials::{
         save_profile_authentication, ProfileAuthenticationInput, MAX_CREDENTIAL_BYTES,
@@ -21,6 +21,7 @@ use std::{
 };
 use tauri::{Manager, State};
 mod download;
+mod forwarding;
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, String>;
@@ -29,6 +30,7 @@ struct PendingHost {
     observation: HostKeyObservation,
     profile: SessionProfile,
     mode: String,
+    anchor: Option<String>,
 }
 struct Desktop {
     app: AppWorkspace,
@@ -37,6 +39,7 @@ struct Desktop {
     pending_host: Option<PendingHost>,
     chat: Agent,
     agents: BTreeMap<String, Agent>,
+    forwards: BTreeMap<u16, forwarding::Rule>,
     next_id: u64,
 }
 
@@ -65,7 +68,7 @@ fn profiles(d: &Desktop) -> Vec<Value> {
             json!({
                 "id":p.id,"name":p.name,"host":p.host,"port":p.port,"username":p.username,
                 "authentication":p.authentication_method,"jump":p.options.get("ssh.proxy_jump"),
-                "last":p.last_launched_at
+                "hasPassphrase":p.private_key_passphrase_ref.is_some(),"identity":p.options.get("ssh.identity_file.0"), "fileKey":p.authentication_method==eiksy_core::sessions::SshAuthenticationMethod::PrivateKey && p.secret_ref.is_none(), "last":p.last_launched_at
             })
         })
         .collect()
@@ -104,6 +107,7 @@ async fn vault_unlock(
 #[tauri::command]
 async fn vault_lock(state: State<'_, Shared>) -> Result<Value> {
     work(&state, |d| {
+        d.forwards.clear();
         d.app.storage.lock();
         d.chat.clear();
         d.agents.clear();
@@ -173,6 +177,9 @@ async fn profile_auth(
             "agent" => ProfileAuthenticationInput::Agent,
             "gssapi" => ProfileAuthenticationInput::Gssapi,
             "password" => ProfileAuthenticationInput::Password(secret),
+            "identity_file" => ProfileAuthenticationInput::IdentityFile(
+                (!passphrase.is_empty()).then_some(passphrase),
+            ),
             "private_key" => ProfileAuthenticationInput::PrivateKey {
                 key: secret,
                 passphrase: (!passphrase.is_empty()).then_some(passphrase),
@@ -187,7 +194,13 @@ async fn profile_auth(
     .await
 }
 
-fn connect(d: &mut Desktop, id: &str, mode: &str) -> Result<Value> {
+fn connect(d: &mut Desktop, id: &str, mode: &str, anchor: Option<String>) -> Result<Value> {
+    if let Some(key) = &anchor {
+        let (owner, kind) = d.tabs.get(key).ok_or("Session closed")?;
+        if owner != id || kind == mode {
+            return Err("Invalid paired session".into());
+        }
+    }
     if !matches!(mode, "shell" | "sftp") {
         return Err("invalid session type".into());
     }
@@ -221,6 +234,7 @@ fn connect(d: &mut Desktop, id: &str, mode: &str) -> Result<Value> {
                 observation,
                 profile,
                 mode: mode.into(),
+                anchor,
             });
             return Ok(result);
         }
@@ -245,6 +259,9 @@ fn connect(d: &mut Desktop, id: &str, mode: &str) -> Result<Value> {
         d.host.attach_sftp(&session).map_err(msg)?;
     }
     d.tabs.insert(session.clone(), (id.into(), mode.into()));
+    if anchor.is_some() {
+        return Ok(json!({"session":session,"profile":profile.name,"mode":mode}));
+    }
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(msg)?
@@ -259,8 +276,13 @@ fn connect(d: &mut Desktop, id: &str, mode: &str) -> Result<Value> {
     Ok(json!({"session":session,"profile":profile.name,"mode":mode,"warning":warning}))
 }
 #[tauri::command]
-async fn session_connect(state: State<'_, Shared>, id: String, mode: String) -> Result<Value> {
-    work(&state, move |d| connect(d, &id, &mode)).await
+async fn session_connect(
+    state: State<'_, Shared>,
+    id: String,
+    mode: String,
+    anchor: Option<String>,
+) -> Result<Value> {
+    work(&state, move |d| connect(d, &id, &mode, anchor)).await
 }
 #[tauri::command]
 async fn approve_host(state: State<'_, Shared>, fingerprint: String, allow: bool) -> Result<Value> {
@@ -282,13 +304,14 @@ async fn approve_host(state: State<'_, Shared>, fingerprint: String, allow: bool
             return Err("profile changed; reconnect".into());
         }
         d.app.known_hosts.trust(pending.observation).map_err(msg)?;
-        connect(d, &pending.profile.id, &pending.mode)
+        connect(d, &pending.profile.id, &pending.mode, pending.anchor)
     })
     .await
 }
 #[tauri::command]
 async fn session_close(state: State<'_, Shared>, id: String) -> Result<()> {
     work(&state, move |d| {
+        d.forwards.retain(|_, rule| rule.session != id);
         d.tabs.remove(&id);
         d.agents.remove(&id);
         d.host.close_session(&id).map_err(msg)
@@ -401,16 +424,50 @@ async fn sftp_poll(
     }))
 }
 #[tauri::command]
+async fn ai_settings(state: State<'_, Shared>) -> Result<Option<ProviderConfig>> {
+    work(&state, |d| provider_settings(&d.app)).await
+}
+
+#[tauri::command]
+async fn port_rules(
+    state: State<'_, Shared>,
+    session: String,
+    port: Option<u16>,
+    action: String,
+    target: Option<(String, u16)>,
+) -> Result<Vec<Value>> {
+    let shared = state.inner().clone();
+    work(&state,move |d|{
+        if !d.tabs.contains_key(&session){return Err("Open a session first".into())}
+        match action.as_str(){
+            "start"=>{
+                let port=port.ok_or("Missing port")?;
+                if d.forwards.contains_key(&port){return Err("Port already forwarded".into())}
+                if d.forwards.len()>=16{return Err("Too many forwarding rules".into())}
+                let rule=forwarding::Rule::start(&shared,session.clone(),port,target)?;
+                d.forwards.insert(port,rule);
+            }
+            "stop"=>{
+                let port=port.ok_or("Missing port")?;
+                if d.forwards.get(&port).is_some_and(|r|r.session==session){d.forwards.remove(&port);}
+            }
+            "list"=>{},
+            _=>return Err("Unknown forwarding action".into())
+        }
+        Ok(d.forwards.iter().filter(|(_,r)|r.session==session).map(|(port,r)|json!({"port":port,"target":r.target,"error":r.error.lock().ok().and_then(|e|e.clone())})).collect())
+    }).await
+}
+#[tauri::command]
 async fn ai_config(
     state: State<'_, Shared>,
     endpoint: String,
     model: String,
     cloud: bool,
-    token: String,
+    token: Option<String>,
 ) -> Result<()> {
-    let token = Zeroizing::new(token.into_bytes());
+    let token = token.map(|t| Zeroizing::new(t.into_bytes()));
     work(&state, move |d| {
-        configure_provider(
+        update_provider(
             &mut d.app,
             ProviderConfig {
                 endpoint,
@@ -522,6 +579,7 @@ fn main() {
         pending_host: None,
         chat: Agent::default(),
         agents: BTreeMap::new(),
+        forwards: BTreeMap::new(),
         next_id: 0,
     };
     tauri::Builder::default()
@@ -543,6 +601,8 @@ fn main() {
             sftp_download,
             sftp_upload,
             sftp_poll,
+            port_rules,
+            ai_settings,
             ai_config,
             ai_ask,
             ai_decide,

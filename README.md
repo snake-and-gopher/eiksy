@@ -11,6 +11,14 @@ Eiksy is a Rust-native SSH/SFTP workspace with a desktop AI chat and explicitly 
 
 The workspace imports supported aliases from `~/.ssh/config` at startup. Protect secrets with a master password and your operating system credential store. Only one application process may write the shared workspace at a time. Host keys must be explicitly trusted on first use; changed keys are rejected.
 
+## Desktop sessions
+
+Double-click a profile in **Sessions** to open Terminal, SFTP and AI in one tab. The SFTP shortcut opens the same workspace with files selected. Use the session AI tab for approved operations on that host. The sidebar AI tab opens independent chat. Unlock the vault and use the AI gear to configure the provider and model.
+
+Imported profiles with an explicit `IdentityFile` use **Private key** unless GSSAPI or a manual override takes precedence. Use absolute paths or `~/`. The key stays on disk. Save an encrypted key’s passphrase under **Authentication**. If file authentication fails, Eiksy can try agent identities unless `IdentitiesOnly yes` is set. In that mode provide a readable private key on disk.
+
+With a session open, use the Sessions gear to start local TCP forwarding or a dynamic SOCKS5 CONNECT proxy on 127.0.0.1. Rules last only for the session. Each forwarded connection opens a new SSH transport using the profile.
+
 ## Build and test
 
 Install stable Rust, Node.js 22, and platform prerequisites for Tauri. On Debian/Ubuntu install:

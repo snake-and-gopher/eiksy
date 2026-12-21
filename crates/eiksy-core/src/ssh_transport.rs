@@ -63,6 +63,7 @@ pub enum SshTransportError {
     HostKeyTrustRequired(HostKeyObservation),
     HostKeyChanged { fingerprint: String },
     AuthenticationFailed,
+    AgentUnavailable,
     InvalidCredentialEncoding,
     InvalidTimeout,
     GssapiUnavailable,
@@ -100,6 +101,7 @@ impl fmt::Display for SshTransportError {
                     "SSH host key changed; presented fingerprint: {fingerprint}"
                 )
             }
+            Self::AgentUnavailable => write!(f, "SSH key authentication failed. Check the username and IdentityFile, load the key with ssh-add or choose Password / Private key in Authentication."),
             Self::AuthenticationFailed => write!(f, "SSH authentication failed"),
             Self::InvalidCredentialEncoding => {
                 write!(f, "SSH credentials must contain valid UTF-8 text")
@@ -438,7 +440,7 @@ impl SshTransport {
 
         // Verify each destination's own host key before using its credentials.
         known_hosts.verify(&session, host, profile.port)?;
-        authenticate(&session, &profile.username, authentication)?;
+        authenticate(&session, profile, authentication)?;
         if !session.authenticated() {
             return Err(SshTransportError::AuthenticationFailed);
         }
@@ -476,6 +478,7 @@ fn validate_authentication_mode(
         ) | (
             SshAuthenticationMethod::PrivateKey,
             ResolvedSshAuthentication::PrivateKey { .. }
+                | ResolvedSshAuthentication::IdentityFile { .. }
         )
     );
     if matches {
@@ -487,16 +490,107 @@ fn validate_authentication_mode(
     }
 }
 
+fn identity_paths(profile: &SessionProfile, home: &Path) -> Vec<PathBuf> {
+    use crate::ssh_profiles::{AUTH_OVERRIDE, CONFIG_MANAGED_OPTION};
+    if profile.authentication_method != SshAuthenticationMethod::PrivateKey
+        && (!profile.options.contains_key(CONFIG_MANAGED_OPTION)
+            || profile.options.contains_key(AUTH_OVERRIDE)
+            || profile.options.contains_key("ssh.identity_file.0"))
+    {
+        return Vec::new();
+    }
+    let mut files = Vec::new();
+    for index in 0..32 {
+        let Some(raw) = profile.options.get(&format!("ssh.identity_file.{index}")) else {
+            break;
+        };
+        if raw.eq_ignore_ascii_case("none") {
+            continue;
+        }
+        let expanded = raw
+            .replace("%d", &home.to_string_lossy())
+            .replace("%h", &profile.host)
+            .replace("%r", &profile.username)
+            .replace("%p", &profile.port.to_string())
+            .replace("%n", &profile.id);
+        let path = Path::new(&expanded);
+        if let Ok(rest) = path.strip_prefix("~") {
+            files.push(home.join(rest));
+        } else if path.is_absolute() {
+            files.push(path.to_owned());
+        }
+    }
+    if !profile.options.contains_key("ssh.identity_file.0")
+        && !profile.options.contains_key("ssh.no_default_keys")
+    {
+        for name in ["id_ed25519", "id_ecdsa", "id_rsa"] {
+            files.push(home.join(".ssh").join(name));
+        }
+    }
+    files
+}
+
+// Called only after host key verification. Never copy key file contents to the workspace.
+fn authenticate_keys(
+    session: &Session,
+    passphrase: Option<&str>,
+    profile: &SessionProfile,
+) -> Result<(), SshTransportError> {
+    let paths = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(|home| identity_paths(profile, Path::new(&home)))
+        .unwrap_or_default();
+    let username = &profile.username;
+    for path in paths {
+        if path.is_file()
+            && session
+                .userauth_pubkey_file(username, None, &path, passphrase)
+                .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    if profile.options.contains_key("ssh.identities_only")
+        && !profile
+            .options
+            .contains_key(crate::ssh_profiles::AUTH_OVERRIDE)
+    {
+        return Err(SshTransportError::AgentUnavailable);
+    }
+    if let Ok(mut agent) = session.agent() {
+        if agent
+            .connect()
+            .and_then(|_| agent.list_identities())
+            .is_ok()
+        {
+            for identity in agent.identities().unwrap_or_default() {
+                if agent.userauth(username, &identity).is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    Err(SshTransportError::AgentUnavailable)
+}
+
 fn authenticate(
     session: &Session,
-    username: &str,
+    profile: &SessionProfile,
     authentication: &ResolvedSshAuthentication,
 ) -> Result<(), SshTransportError> {
+    let username = &profile.username;
     match authentication {
         ResolvedSshAuthentication::Gssapi => {
             return Err(SshTransportError::GssapiUnavailable);
         }
-        ResolvedSshAuthentication::Agent => session.userauth_agent(username),
+        ResolvedSshAuthentication::Agent | ResolvedSshAuthentication::IdentityFile { .. } => {
+            let passphrase = authentication
+                .private_key_passphrase_bytes()
+                .map(str::from_utf8)
+                .transpose()
+                .map_err(|_| SshTransportError::InvalidCredentialEncoding)?;
+            return authenticate_keys(session, passphrase, profile);
+        }
         ResolvedSshAuthentication::Password { .. } => {
             let password = authentication
                 .password_bytes()
@@ -559,4 +653,31 @@ mod tests {
         let error = SshTransportError::AuthenticationFailed;
         assert_eq!(error.to_string(), "SSH authentication failed");
     }
+}
+
+#[test]
+fn imported_identities_follow_config_order_and_explicit_overrides() {
+    let mut p = crate::ssh_profiles::import_openssh_profiles(
+        "Host demo\n IdentityFile ~/.ssh/%n\n IdentityFile ~/.ssh/second",
+    )
+    .remove(0);
+    let home = Path::new("home");
+    assert_eq!(
+        identity_paths(&p, home),
+        vec![home.join(".ssh/demo"), home.join(".ssh/second")]
+    );
+    p.options
+        .insert(crate::ssh_profiles::AUTH_OVERRIDE.into(), "true".into());
+    p.authentication_method = SshAuthenticationMethod::Agent;
+    assert!(identity_paths(&p, home).is_empty());
+}
+
+#[test]
+fn disabled_identity_files_do_not_load_default_keys() {
+    let p = crate::ssh_profiles::import_openssh_profiles(
+        "Host box\n IdentityFile none\n IdentitiesOnly yes",
+    )
+    .remove(0);
+    assert!(identity_paths(&p, Path::new("home")).is_empty());
+    assert!(p.options.contains_key("ssh.identities_only"));
 }

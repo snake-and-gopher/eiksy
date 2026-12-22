@@ -106,8 +106,6 @@ let queue=Promise.resolve();
 function renderProfiles() {
   const list=el('profiles');list.replaceChildren();
   for(const p of overview.profiles) {
-    const row=document.createElement('div');
-    row.className='profile-row';
     const b=button(p.name,()=>{currentProfile=p;showProfile(p);});
     b.title='Double-click to connect · '+p.username+'@'+p.host+':'+p.port;
     b.ondblclick=()=>startSession(p,'shell');
@@ -115,10 +113,7 @@ function renderProfiles() {
     const small=document.createElement('small');
     small.textContent=p.username+'@'+p.host+':'+p.port;
     b.append(small);b.className='profile';
-    const files=button('SFTP',()=>startSession(p,'sftp'));
-    files.addEventListener('click',e=>{if(e.detail>1)e.stopImmediatePropagation();},true);
-    files.title='Connect and open files';
-    row.append(b,files);list.append(row);
+    list.append(b);
   }
 }
 
@@ -263,7 +258,7 @@ function showProfile(profile:Profile|null) {
   if(!panel){panel=document.createElement('section');panel.id='welcome';panel.className='welcome';el('views').append(panel);}
   panel.replaceChildren();const heading=document.createElement('h1');heading.textContent=profile?.name??'Connect to a host';panel.append(heading);
   if(profile){const detail=document.createElement('p');detail.textContent=profile.username+'@'+profile.host+':'+profile.port+' · '+(profile.fileKey?'Private key · '+profile.identity:profile.authentication.replace('_',' '));panel.append(detail,button('Open terminal',()=>startSession(profile,'shell')),button('Browse files',()=>startSession(profile,'sftp')));}
-  else{const p=document.createElement('p');p.textContent='Double-click a profile for a terminal, or choose SFTP to open files first.';panel.append(p,button('Add profile',()=>editProfile(null)));}
+  else{const p=document.createElement('p');p.textContent='Double-click a profile to open Terminal, SFTP and AI.';panel.append(p,button('Add profile',()=>editProfile(null)));}
   selectView(null);
 }
 function editProfile(p:Profile|null) {

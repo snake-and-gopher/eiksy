@@ -15,7 +15,7 @@ The workspace imports supported aliases from `~/.ssh/config` at startup. Protect
 
 ## Desktop sessions
 
-Double-click a profile in **Sessions** to open Terminal, SFTP and AI in one tab. The SFTP shortcut opens the same workspace with files selected. Use the session AI tab for approved operations on that host. The sidebar AI tab opens independent chat. Unlock the vault and use the AI gear to configure the provider and model.
+Double-click a profile in **Sessions** to open Terminal, SFTP and AI in one tab. Use the session AI tab for approved operations on that host. The sidebar AI tab opens independent chat. Unlock the vault and use the AI gear to configure the provider and model.
 
 Imported profiles with an explicit `IdentityFile` use **Private key** unless GSSAPI or a manual override takes precedence. Use absolute paths or `~/`. The key stays on disk. Save an encrypted key’s passphrase under **Authentication**. If file authentication fails, Eiksy can try agent identities unless `IdentitiesOnly yes` is set. In that mode provide a readable private key on disk.
 

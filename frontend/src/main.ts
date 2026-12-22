@@ -1,5 +1,5 @@
 import { continueDiagnostics } from './diagnostics';
-import { parentDirectory } from './sftpPath';
+import { parentDirectory, join, fileSize, sortedEntries, FolderTree, type Entry } from './sftpPath';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -10,7 +10,7 @@ type Overview = { profiles: Profile[]; storage: string; notice: string; setup?: 
 type Connect = {session?:string; profile?:string; mode?:string; trust?:{host:string;port:number;fingerprint:string};denied?:boolean;warning?:string};
 type AgentResult = {diagnostic_id?:string;messages:{role:string;text:string}[];pending?:{id:string;command:string;target_label:string};audit:{target:string;operation_hash:string;outcome:string}[];last_result?:{status:number;stdout:string;stderr:string;truncated:boolean}};
 type ShellEvent = {kind:string;bytes?:number[];text?:string;status?:number;error?:string};
-type FileEvent = {kind:string;path?:string;entries?:{name:string;dir:boolean;size:number}[];message?:string};
+type FileEvent = {kind:string;path?:string;entries?:Entry[];message?:string};
 type Tab = {id:string;profile:string;mode:string;panel:HTMLElement;terminal?:Terminal;fit?:FitAddon;path:string;closed:boolean;polling:boolean;cleanup?:()=>void};
 declare global { interface Window { __TAURI__?: {core:{invoke:<T>(command:string,args?:Record<string,unknown>)=>Promise<T>}} } }
 const invoke = <T>(command:string,args:Record<string,unknown>={}) => {
@@ -362,33 +362,111 @@ function openShell(tab:Tab) {
   tab.cleanup=()=>{observer.disconnect();window.clearInterval(timer);};
 }
 function openFiles(tab:Tab) {
-  const bar=document.createElement('div');bar.className='filebar';const path=document.createElement('input');path.value=tab.path;
-  const list=document.createElement('div');list.className='filelist';
-  const load=async(p:string)=>{await invoke('sftp_list',{id:tab.id,path:p});};
-  bar.append(path,button('Open',()=>load(path.value)),button('Up',()=>load(parentDirectory(tab.path))));
-  const upload=document.createElement('input');upload.type='file';
-  upload.onchange=()=>{const f=upload.files?.[0];upload.value='';if(!f)return;if(f.size>16*1024*1024){status('File limit is 16 MiB');return;}const destination=join(tab.path,f.name);if(!confirm('Upload to '+destination+'? Existing file may be overwritten.'))return;void f.arrayBuffer().then(bytes=>invoke('sftp_upload',{id:tab.id,path:destination,bytes:Array.from(new Uint8Array(bytes))})).catch(report);};
-  bar.append(upload);tab.panel.append(bar,list);void load('.').catch(report);
-  const timer=window.setInterval(async()=>{if(tab.closed||tab.polling)return;tab.polling=true;try{
-    const ev=await invoke<FileEvent|null>('sftp_poll',{id:tab.id});if(!ev)return;
-    if(ev.kind==='directory'){tab.path=ev.path??'.';path.value=tab.path;list.replaceChildren();for(const entry of ev.entries??[]) {
-      const name=entry.name;if(name==='.'||name==='..')continue;
-      const remote=join(tab.path,name);
-      const b=button((entry.dir?'📁 ':'')+name,async()=>{
+  const tree=new FolderTree();
+  function block(tag:string,cls:string,text=''){
+    const node=document.createElement(tag);
+    node.className=cls;
+    node.textContent=text;
+    return node;
+  }
+  const bar=block('div','filebar');
+  const path=document.createElement('input');
+  path.value=tab.path;
+  path.setAttribute('aria-label','Remote path');
+  const browser=block('div','file-browser');
+  const folders=block('div','folder-tree');
+  folders.setAttribute('aria-label','Remote folders');
+  const list=block('div','filelist');
+  const summary=block('div','file-summary','Loading…');
+  summary.setAttribute('role','status');
+  const load=async(p:string)=>{await invoke('sftp_list',{id:tab.id,path:p||'.'});};
+  path.onkeydown=e=>{if(e.key==='Enter')void load(path.value).catch(report);};
+  const upload=document.createElement('input');
+  upload.type='file';
+  upload.hidden=true;
+  upload.onchange=()=>{
+    const f=upload.files?.[0];
+    upload.value='';
+    if(!f)return;
+    if(f.size>16*1024*1024){status('File limit is 16 MiB');return;}
+    const destination=join(tab.path,f.name);
+    if(!confirm('Upload to '+destination+'? Existing file may be overwritten.'))return;
+    void f.arrayBuffer().then(bytes=>invoke('sftp_upload',{id:tab.id,path:destination,bytes:Array.from(new Uint8Array(bytes))})).catch(report);
+  };
+  bar.append(button('↑ Up',()=>load(parentDirectory(tab.path))),path,button('Open',()=>load(path.value)),
+    button('Refresh',()=>load(tab.path)),button('Upload',()=>upload.click()),upload);
+  browser.append(folders,list);
+  tab.panel.append(bar,browser,summary);
+
+  function renderTree(){
+    const scroll=folders.scrollTop;
+    folders.replaceChildren(block('div','file-heading','Folders'));
+    for(const row of tree.rows()){
+      const branch=block('div','folder-node');
+      branch.style.paddingLeft=8+row.depth*15+'px';
+      const open=tree.expanded.has(row.path);
+      const toggle=button(open?'▾':'▸',async()=>{
+        if(!tree.children.has(row.path))return load(row.path);
+        if(open)tree.expanded.delete(row.path);
+        else tree.expanded.add(row.path);
+        renderTree();
+      });
+      toggle.setAttribute('aria-expanded',String(open));
+      toggle.setAttribute('aria-label',(open?'Collapse ':'Expand ')+row.name);
+      if(tree.children.get(row.path)?.length===0)toggle.style.visibility='hidden';
+      const label=button(row.name,()=>load(row.path));
+      label.title=row.path;
+      if(row.path===tab.path)branch.classList.add('current');
+      branch.append(toggle,label);
+      folders.append(branch);
+    }
+    folders.scrollTop=scroll;
+  }
+
+  function directory(remotePath:string,entries:Entry[]){
+    tab.path=path.value=remotePath;
+    tree.visit(remotePath,entries);
+    renderTree();
+    list.replaceChildren();
+    list.scrollTop=0;
+    const heading=block('div','file-heading file-row');
+    heading.append(block('span','','Name'),block('span','','Size'));
+    list.append(heading);
+    let count=0;
+    for(const entry of entries){
+      const remote=join(tab.path,entry.name);
+      if(entry.dir)count++;
+      const item=button('',async()=>{
         if(entry.dir)return load(remote);
         if(!confirm('Download '+remote+' to Downloads? Existing files will be kept.'))return;
         await invoke('sftp_download',{id:tab.id,path:remote});
-        status('Downloading '+name+'…');
+        status('Downloading '+entry.name+'…');
       });
-      b.className='file';
-      list.append(b);
-    }}else if(ev.kind==='downloaded')status('Saved to '+ev.path);
-    else if(ev.kind==='uploaded'){status('File uploaded');await load(tab.path);}
-    else if(ev.kind==='failed')status(ev.message??'SFTP failed');
-  }catch(error){report(error);}finally{tab.polling=false;}},180);
+      item.className='file-row';
+      item.title=(entry.dir?'Open ':'Download ')+entry.name;
+      item.append(block('span',entry.dir?'dir-name':'file-name',entry.name),
+        block('span','file-size',entry.dir?'Folder':fileSize(entry.size)));
+      list.append(item);
+    }
+    if(!entries.length)list.append(block('p','file-summary','Empty folder'));
+    summary.textContent=count+' folders  ·  '+(entries.length-count)+' files';
+  }
+
+  void load('.').catch(report);
+  const timer=window.setInterval(async()=>{
+    if(tab.closed||tab.polling)return;
+    tab.polling=true;
+    try{
+      const ev=await invoke<FileEvent|null>('sftp_poll',{id:tab.id});
+      if(!ev)return;
+      if(ev.kind==='directory')directory(ev.path??'.',sortedEntries(ev.entries??[]));
+      else if(ev.kind==='downloaded')status('Saved to '+ev.path);
+      else if(ev.kind==='uploaded'){status('File uploaded');await load(tab.path);}
+      else if(ev.kind==='failed'){summary.textContent=ev.message??'SFTP failed';path.value=tab.path;}
+    }catch(error){report(error);}finally{tab.polling=false;}
+  },180);
   tab.cleanup=()=>window.clearInterval(timer);
 }
-const join=(parent:string,name:string)=>parent.replace(/\/$/,'')+'/'+name;
 function makeAgentPanel(session:string|null) {
   const panel=document.createElement('div');panel.className='agent';
   const header=document.createElement('div');header.className='agent-head';header.textContent=session?'Eiksy · Session agent':'AI chat · tools disabled';

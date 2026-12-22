@@ -27,3 +27,9 @@ dialog select{width:100%;margin:5px 0}
 dialog button+button{margin-left:6px}
 #notice{overflow-wrap:anywhere}
 #status{overflow:auto;height:auto;min-height:32px;max-height:80px;overflow-wrap:anywhere}
+.tool-rule{display:grid;grid-template-columns:1fr 2fr;align-items:center;gap:4px 12px;border-bottom:1px solid #34414e}
+.tool-rule pre,.tool-request pre,.approvals pre{grid-column:1/-1;white-space:pre-wrap;overflow-wrap:anywhere;max-height:130px;overflow:auto}
+.tool-rule pre{margin:0 0 8px;color:#80ddc3}
+.tool-request{padding:10px;background:#263646;border-radius:8px;margin-bottom:12px}
+.tool-request button{margin:3px;font-size:12px}
+dialog button.active{color:#9af1dc;border-color:#54bfaa}

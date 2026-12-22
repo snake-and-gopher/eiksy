@@ -487,6 +487,7 @@ async fn ai_ask(
     state: State<'_, Shared>,
     session: Option<String>,
     text: String,
+    diagnostic: Option<String>,
 ) -> Result<eiksy_core::agent::AgentResponse> {
     work(&state, move |d| {
         if let Some(id) = session {
@@ -494,13 +495,34 @@ async fn ai_ask(
             let target = Target::Ssh {
                 profile_id: profile_id.clone(),
             };
-            d.agents
-                .entry(id)
-                .or_default()
-                .ask(&mut d.app, target, text)
+            let agent = d.agents.entry(id).or_default();
+            match diagnostic {
+                Some(key) => agent.continue_diagnostic(&mut d.app, target, &key),
+                None => agent.ask(&mut d.app, target, text),
+            }
         } else {
             d.chat.ask(&mut d.app, Target::Chat, text)
         }
+    })
+    .await
+}
+#[tauri::command]
+async fn ai_permissions(
+    state: State<'_, Shared>,
+    session: String,
+    change: Option<(String, String)>,
+) -> Result<serde_json::Value> {
+    work(&state, move |d| {
+        let (profile_id, _) = d.tabs.get(&session).ok_or("session is not open")?;
+        let target = Target::Ssh {
+            profile_id: profile_id.clone(),
+        };
+        let agent = d.agents.entry(session).or_default();
+        agent.restore(&d.app, &target)?;
+        if let Some((name, mode)) = change {
+            agent.set_permission(&mut d.app, target, name, &mode)?;
+        }
+        Ok(serde_json::json!({"tools":agent.permissions(),"pending":agent.snapshot().pending}))
     })
     .await
 }
@@ -605,6 +627,7 @@ fn main() {
             ai_settings,
             ai_config,
             ai_ask,
+            ai_permissions,
             ai_decide,
             ai_snapshot,
             ai_reset

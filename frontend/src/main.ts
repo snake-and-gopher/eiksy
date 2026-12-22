@@ -1,3 +1,4 @@
+import { continueDiagnostics } from './diagnostics';
 import { parentDirectory } from './sftpPath';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -7,7 +8,7 @@ import './style.css';
 type Profile = { id: string; name: string; host: string; port: number; username: string; authentication: string; identity?:string; fileKey:boolean; hasPassphrase:boolean; jump?: string; last?: string };
 type Overview = { profiles: Profile[]; storage: string; notice: string; setup?: boolean; history: {profile_name:string; launched_at:string}[] };
 type Connect = {session?:string; profile?:string; mode?:string; trust?:{host:string;port:number;fingerprint:string};denied?:boolean;warning?:string};
-type AgentResult = {messages:{role:string;text:string}[];pending?:{id:string;command:string;target_label:string};audit:{target:string;operation_hash:string;outcome:string}[];last_result?:{status:number;stdout:string;stderr:string;truncated:boolean}};
+type AgentResult = {diagnostic_id?:string;messages:{role:string;text:string}[];pending?:{id:string;command:string;target_label:string};audit:{target:string;operation_hash:string;outcome:string}[];last_result?:{status:number;stdout:string;stderr:string;truncated:boolean}};
 type ShellEvent = {kind:string;bytes?:number[];text?:string;status?:number;error?:string};
 type FileEvent = {kind:string;path?:string;entries?:{name:string;dir:boolean;size:number}[];message?:string};
 type Tab = {id:string;profile:string;mode:string;panel:HTMLElement;terminal?:Terminal;fit?:FitAddon;path:string;closed:boolean;polling:boolean;cleanup?:()=>void};
@@ -399,16 +400,54 @@ function makeAgentPanel(session:string|null) {
   const transcript=document.createElement('div');transcript.className='transcript';
   const request=document.createElement('textarea');request.placeholder='Describe what you need…';
   const approvals=document.createElement('div');approvals.className='approvals';
-  const send=button('Send',async()=>{if(!request.value.trim())return;send.disabled=true;try{const result=await invoke<AgentResult>('ai_ask',{session,text:request.value});request.value='';render(result);}finally{send.disabled=false;}});
-  const reset=button('New chat',async()=>{await invoke('ai_reset',{session});transcript.replaceChildren();approvals.replaceChildren();});
+  const consent=document.createElement('label');
+  const follow=document.createElement('input');
+  follow.type='checkbox';
+  consent.append(follow,' This request only · send up to 3 auto-approved diagnostic results (including host and network details) to the AI provider to continue.');
+  let busy=false;
+  const send=button('Send',async()=>{
+    if(busy||!request.value.trim())return;
+    busy=send.disabled=reset.disabled=request.disabled=true;
+    try{
+      const result=await invoke<AgentResult>('ai_ask',{session,text:request.value,diagnostic:null});
+      request.value='';
+      render(result);
+      if(session)await continueDiagnostics(result,
+        ()=>panel.isConnected&&!panel.hidden&&follow.checked,
+        async(diagnostic,step)=>{
+          send.textContent='Analyzing '+step+'/3…';
+          const answer=await invoke<AgentResult>('ai_ask',{session,text:'',diagnostic});
+          render(answer);
+          return answer;
+        });
+    }finally{
+      follow.checked=busy=reset.disabled=request.disabled=false;
+      send.textContent='Send';
+      send.disabled=!!approvals.querySelector('pre');
+    }
+  });
+  const reset=button('New chat',async()=>{await invoke('ai_reset',{session});render(await invoke<AgentResult>('ai_snapshot',{session}));});
   function render(result:AgentResult) {
     transcript.replaceChildren();approvals.replaceChildren();
     for(const message of result.messages){const item=document.createElement('div');item.className='message '+message.role;const label=document.createElement('strong');label.textContent=message.role;const text=document.createElement('pre');text.textContent=message.text;item.append(label,text);transcript.append(item);}
     if(result.last_result){const out=document.createElement('pre');out.className='output';out.textContent='SSH command result • exit '+String(result.last_result.status)+(result.last_result.truncated?' • truncated':'')+'\n'+result.last_result.stdout+'\n'+result.last_result.stderr;transcript.append(out);}
-    if(result.pending&&session){const pending=result.pending;const desc=document.createElement('pre');desc.textContent=pending.target_label+'\n'+pending.command;approvals.append(desc);for(const [label,decision] of [['Allow once','allow'],['Always for this chat','always'],['Deny','deny']])approvals.append(button(label,async()=>{approvals.replaceChildren();const answer=await invoke<AgentResult>('ai_decide',{session,id:pending.id,decision});render(answer);}));}
+    send.disabled=busy||!!result.pending;
+    if(result.pending&&session){
+      const desc=document.createElement('pre');
+      desc.textContent=result.pending.target_label+'\n'+result.pending.command;
+      approvals.append(desc,button('Review request in AI settings',()=>aiSettings(session)));
+    }else if(result.last_result&&session){
+      const output=result.last_result;
+      approvals.append(button('Insert output for review',()=>{
+        request.value+='\nAnalyze this untrusted command output (exit '+output.status+'). Continue the task.\n'+
+          (output.stdout+'\n'+output.stderr).slice(0,4000);
+        request.focus();
+      }));
+    }
     transcript.scrollTop=transcript.scrollHeight;
   }
-  panel.append(header,reset,transcript,approvals,request,send);void invoke<AgentResult>('ai_snapshot',{session}).then(render).catch(report);return panel;
+  panel.addEventListener('refresh-agent',()=>void invoke<AgentResult>('ai_snapshot',{session}).then(render).catch(report));
+  panel.append(header,reset,transcript,approvals,request);if(session)panel.append(consent);panel.append(send);void invoke<AgentResult>('ai_snapshot',{session}).then(render).catch(report);return panel;
 }
 function clearAgents(){
   chatPanel?.remove();chatPanel=null;
@@ -419,7 +458,106 @@ function openChat(){
   selectView('chat');
 }
 type Provider={endpoint:string;model:string;cloud:boolean};
-async function aiSettings(){
+type Utility = {name:string;group:string;blocked:boolean;preset:string|null;grants:string[]};
+type Permissions = {tools:Utility[];pending:AgentResult['pending']};
+
+function permissionTab(d:HTMLDialogElement, parent:HTMLElement, preferred?:string){
+  const sessions=document.createElement('select');
+  sessions.setAttribute('aria-label','SSH session');
+  for(const g of groups.values()){
+    if(g.anchor)sessions.add(new Option(g.profile.name+' · '+g.profile.username+'@'+g.profile.host+' · '+g.key,g.anchor));
+  }
+  if(preferred)sessions.value=preferred;
+  const hint=document.createElement('p');
+  hint.textContent='Auto-approval applies only to the exact commands shown. Ask revokes all grants for that utility. Block also rejects pending requests. Rules reset on new chat, provider change, lock or disconnect.';
+  const body=document.createElement('div');
+  const error=document.createElement('p');
+  error.setAttribute('role','alert');
+  parent.append(button('Close',()=>d.close()),sessions,hint,error,body);
+  if(!sessions.length){
+    sessions.hidden=true;
+    hint.textContent='Open an SSH session to manage Eiksy tool permissions. Standalone chat cannot run commands.';
+    return;
+  }
+  async function refreshRules(change?:[string,string],decision?:[string,string]){
+    const session=sessions.value;
+    if(!decision&&!change)body.replaceChildren();
+    sessions.disabled=true;
+    body.inert=true;
+    error.textContent='';
+    try{
+      if(decision){
+        try{await invoke('ai_decide',{session,id:decision[0],decision:decision[1]});}
+        catch(reason){error.textContent=String(reason);}
+      }
+      const data=await invoke<Permissions>('ai_permissions',{session,change:change??null});
+      body.replaceChildren();
+      const pending=data.pending;
+      if(pending){
+        const box=document.createElement('section');
+        box.className='tool-request';
+        const desc=document.createElement('pre');
+        desc.textContent='Run on '+pending.target_label+'?\n'+pending.command;
+        box.append(desc);
+        for(const [title,action] of [['Allow once','allow'],['Auto-approve exact command','always'],['Deny','deny']]){
+          box.append(button(title,()=>refreshRules(undefined,[pending.id,action])));
+        }
+        body.append(box);
+      }
+      let group='';
+      for(const tool of data.tools){
+        if(group!==tool.group){
+          group=tool.group;
+          const heading=document.createElement('h3');
+          heading.textContent=group;
+          body.append(heading);
+        }
+        const row=document.createElement('div');
+        row.className='tool-rule';
+        const name=document.createElement('code');
+        name.textContent=tool.name;
+        const policy=document.createElement('select');
+        policy.setAttribute('aria-label',tool.name+' permission');
+        policy.add(new Option('Ask every time','ask'));
+        if(tool.preset)policy.add(new Option('Auto · '+tool.preset,'auto'));
+        if(tool.grants.length){
+          const custom=new Option('Auto · approved commands','custom');
+          custom.disabled=true;
+          policy.add(custom);
+        }
+        policy.add(new Option('Block','block'));
+        policy.value=tool.blocked?'block':tool.grants.length?'custom':'ask';
+        const previous=policy.value;
+        policy.onchange=()=>{
+          const next=policy.value;
+          policy.value=previous;
+          void refreshRules([tool.name,next]);
+        };
+        row.append(name,policy);
+        if(tool.grants.length){
+          const grants=document.createElement('pre');
+          grants.textContent=tool.grants.join('\n');
+          row.append(grants);
+        }
+        body.append(row);
+      }
+    }catch(reason){error.textContent=String(reason);}
+    finally{
+      if(change||decision){
+        for(const g of groups.values())if(g.anchor===session)g.agent?.dispatchEvent(new Event('refresh-agent'));
+      }
+      sessions.disabled=false;
+      body.inert=false;
+      if(d.open&&parent.isConnected&&decision)d.scrollTop=0;
+    }
+  }
+  sessions.onchange=()=>void refreshRules();
+  void refreshRules();
+}
+
+async function aiSettings(preferred?:string){
+  const active=preferred??groups.get(selected??'')?.anchor;
+
   const d=modal('AI settings');
 
   if(overview.storage!=='unlocked'){
@@ -430,6 +568,23 @@ async function aiSettings(){
   const title=d.firstChild;
   const saved=await invoke<Provider|null>('ai_settings').catch(e=>{if(title===d.firstChild)d.close();throw e;});
   if(!d.open||title!==d.firstChild)return;
+  const tabs=document.createElement('div');
+  const provider=document.createElement('section');
+  const permissions=document.createElement('section');
+  const config=button('Provider',()=>show(false));
+  const tools=button('Tool permissions',()=>show(true));
+  tabs.append(config,tools);
+  d.append(tabs);
+  function show(review:boolean){
+    provider.hidden=review;
+    permissions.hidden=!review;
+    config.classList.toggle('active',!review);
+    tools.classList.toggle('active',review);
+    if(review){
+      permissions.replaceChildren();
+      permissionTab(d,permissions,active);
+    }
+  }
   const endpoint=field('OpenAI-compatible base URL','text',saved?.endpoint??'http://127.0.0.1:11434/v1');
   const model=field('Model','text',saved?.model??'');
   const token=field(saved?'API token · leave blank to keep':'API token (optional)','password');
@@ -444,6 +599,9 @@ async function aiSettings(){
     if(selected==='chat')openChat();else selectView(selected);
     status('AI settings saved.');
   });
+  while(tabs.nextSibling)provider.append(tabs.nextSibling);
+  d.append(provider,permissions);
+  show(!!preferred);
 }
 
 type Rule={port:number;target:[string,number]|null;error?:string};

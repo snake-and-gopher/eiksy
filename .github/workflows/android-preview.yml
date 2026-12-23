@@ -29,24 +29,43 @@ jobs:
           name: eiksy-android-preview
           path: android/build/eiksy-android-preview.apk
           if-no-files-found: error
-      - name: Install and launch on Android 35
-        timeout-minutes: 12
+      - name: Prepare Android 35 emulator
+        timeout-minutes: 5
         run: |
           sudo chmod 666 /dev/kvm
-          image='system-images;android-35;google_apis;x86_64'
+          image='system-images;android-35;default;x86_64'
           sdkmanager 'emulator' 'platform-tools' "$image"
-          echo no | avdmanager create avd --force --name preview --package "$image"
-          "$ANDROID_HOME/emulator/emulator" -avd preview -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none >emulator.log 2>&1 &
-          trap 'adb emu kill || true' EXIT
-          adb wait-for-device
-          until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done
+          echo no | avdmanager create avd --force --name preview --package "$image" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Boot emulator
+        timeout-minutes: 5
+        run: |
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" @preview -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -no-metrics -no-skin -camera-back none </dev/null >emulator.log 2>&1 &
+          pid=$!
+          for i in {1..75}; do
+            if ! kill -0 "$pid"; then break; fi
+            if timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then exit 0; fi
+            sleep 3
+          done
+          tail -60 emulator.log
+          echo "::error::$(tail -4 emulator.log | tr '\n' ' ')"
+          exit 1
+      - name: Install the signed APK
+        run: |
           adb shell input keyevent 82
           adb install android/build/eiksy-android-preview.apk
+      - name: Check Android launcher and WebView
+        timeout-minutes: 2
+        run: |
           adb shell am start -W -n com.snakeandgopher.eiksy.preview/.MainActivity
           for i in {1..10}; do
             sleep 3
-            adb shell uiautomator dump /sdcard/window.xml
+            adb shell uiautomator dump /sdcard/window.xml || continue
             if adb exec-out cat /sdcard/window.xml | grep 'Connect to a host' >/dev/null; then exit 0; fi
           done
           adb logcat -d -s AndroidRuntime chromium
+          echo "::error::$(adb logcat -d -s AndroidRuntime:E | head -8 | tr '\n' ' ')"
           exit 1
+      - if: always()
+        run: adb emu kill || true

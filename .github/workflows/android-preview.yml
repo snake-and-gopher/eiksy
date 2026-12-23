@@ -33,9 +33,15 @@ jobs:
         timeout-minutes: 5
         run: |
           sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           image='system-images;android-35;default;x86_64'
           sdkmanager 'emulator' 'platform-tools' "$image"
           echo no | avdmanager create avd --force --name preview --package "$image" --device pixel_6
+          ini=$(find "$HOME" -name preview.ini -print -quit)
+          if [[ -z "$ini" ]]; then echo "::error::Missing AVD descriptor"; exit 1; fi
+          echo "ANDROID_AVD_HOME=$(dirname "$ini")" >> "$GITHUB_ENV"
           "$ANDROID_HOME/emulator/emulator" -accel-check
       - name: Boot emulator
         timeout-minutes: 5

@@ -1,0 +1,99 @@
+package com.snakeandgopher.eiksy.preview;
+
+import com.jcraft.jsch.*;
+import java.io.*;
+import java.util.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+
+final class Remote implements Closeable {
+    interface Trust {
+        boolean verify(String fingerprint);
+    }
+    private final Session session;
+    private volatile ChannelShell shell;
+    private volatile OutputStream input;
+    private volatile ChannelSftp files;
+    private volatile boolean closed;
+
+    Remote(String host, int port, String user, String password, byte[] key, Trust trust) throws Exception {
+        if (!host.matches("[a-zA-Z0-9.:_-]+") || port<1 || port>65535 || user.trim().isEmpty())
+            throw new IOException("Check host, port and username");
+        JSch ssh = new JSch();
+        if (key != null) ssh.addIdentity("selected key", key, null,
+            password.isEmpty() ? null : password.getBytes(StandardCharsets.UTF_8));
+        session = ssh.getSession(user,host,port);
+        session.setConfig("StrictHostKeyChecking","yes");
+        session.setConfig("PreferredAuthentications",key == null ? "password" : "publickey");
+        session.setConfig("kex","curve25519-sha256,ecdh-sha2-nistp256,diffie-hellman-group14-sha256");
+        session.setConfig("server_host_key","ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256");
+        if (key == null) session.setPassword(password.getBytes(StandardCharsets.UTF_8));
+        session.setHostKeyRepository(new HostKeyRepository() {
+            public int check(String name, byte[] blob) {
+                try {
+                    byte[] digest=MessageDigest.getInstance("SHA-256").digest(blob);
+                    String fp="SHA256:"+Base64.getEncoder().withoutPadding().encodeToString(digest);
+                    return trust.verify(fp) ? OK : CHANGED;
+                } catch(Exception e) { return CHANGED; }
+            }
+            public String getKnownHostsRepositoryID(){return "Android host pins";}
+            public HostKey[] getHostKey(){return new HostKey[0];}
+            public HostKey[] getHostKey(String host,String type){return getHostKey();}
+            public void add(HostKey key,UserInfo info){}
+            public void remove(String host,String type){}
+            public void remove(String host,String type,byte[] key){}
+        });
+    }
+
+    InputStream connect(int cols,int rows) throws Exception {
+        if (closed) throw new IOException("Disconnected");
+        session.connect(20000);
+        if (closed) {session.disconnect();throw new IOException("Disconnected");}
+        session.setServerAliveInterval(20000);
+        shell=(ChannelShell)session.openChannel("shell");
+        shell.setPtyType("xterm-256color",cols,rows,0,0);
+        InputStream output=shell.getInputStream();
+        input=shell.getOutputStream();
+        shell.connect(12000);
+        return output;
+    }
+    void write(String text) throws IOException {
+        input.write(text.getBytes(StandardCharsets.UTF_8));
+        input.flush();
+    }
+    void resize(int cols,int rows) {
+        if(shell!=null && cols>0 && rows>0) shell.setPtySize(cols,rows,0,0);
+    }
+    ChannelSftp files() throws Exception {
+        if(files==null || !files.isConnected()){
+            files=(ChannelSftp)session.openChannel("sftp");
+            files.connect(12000);
+        }
+        return files;
+    }
+    static final List<String> CHECKS=Collections.unmodifiableList(Arrays.asList(
+        "uptime","free -h","df -h","uname -srm","ip addr show","ls -la"));
+    String runCheck(String cmd) throws Exception {
+        if(!CHECKS.contains(cmd))throw new IOException("Unsupported diagnostic");
+        ChannelExec exec=(ChannelExec)session.openChannel("exec");
+        try {
+            exec.setCommand(cmd);
+            InputStream stream=exec.getInputStream();
+            exec.connect(10000);
+            ByteArrayOutputStream data=new ByteArrayOutputStream();
+            long deadline=System.nanoTime()+15000000000L;
+            while(data.size()<16384){
+                if(System.nanoTime()>deadline)throw new IOException("Command timed out");
+                if(stream.available()>0){
+                    byte[] bytes=new byte[1024];
+                    int n=stream.read(bytes);
+                    if(n<0)break;
+                    data.write(bytes,0,n);
+                } else if(exec.isClosed())break;
+                else Thread.sleep(40);
+            }
+            return data.toString("UTF-8")+(data.size()>=16384?"\n[truncated]":"\nExit "+exec.getExitStatus());
+        } finally {exec.disconnect();}
+    }
+    public void close(){closed=true;session.disconnect();}
+}

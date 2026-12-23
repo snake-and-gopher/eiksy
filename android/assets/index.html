@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; base-uri 'none'; form-action 'none'">
+<title>Eiksy</title>
+<link rel="stylesheet" href="xterm.css">
+<link rel="stylesheet" href="mobile.css">
+</head>
+<body>
+<header><strong>Eiksy</strong><span id="address">Android preview</span><button id="disconnect" hidden>Close</button></header>
+<main id="login">
+  <div class="eyebrow">SSH SESSION</div>
+  <h1>Connect to a host</h1>
+  <div class="pair"><label>Host<input id="host" placeholder="server.example.org" autocapitalize="off" spellcheck="false"></label>
+  <label>Port<input id="port" value="22" type="number" min="1" max="65535"></label></div>
+  <label>Username<input id="user" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label>Authentication<select id="auth"><option>Password</option><option>Private key</option></select></label>
+  <button id="choose" hidden>Select private key</button>
+  <label><span id="secretLabel">Password</span><input id="secret" type="password" autocomplete="off"></label>
+  <button id="connect" class="primary">Connect</button>
+  <p id="notice" role="status"></p>
+  <small>Verify the host fingerprint on first use. Only trusted host fingerprints are saved.</small>
+</main>
+<section id="session" hidden>
+  <nav><button id="terminalTab">Terminal</button><button id="filesTab">SFTP</button><button id="aiTab">AI</button></nav>
+  <div id="terminal"><div id="screen"></div>
+    <div id="keys"><button id="ctrl">Ctrl</button><button>Esc</button><button>Tab</button><button>↑</button><button>↓</button><button>←</button><button>→</button></div>
+  </div>
+  <div id="files" hidden>
+    <div class="bar"><button id="up">↑ Up</button><code id="path">.</code><button id="refresh">Reload</button></div>
+    <small id="count"></small><div id="listing"></div>
+  </div>
+  <div id="ai" hidden>
+    <div class="eyebrow">SESSION AGENT</div>
+    <h2>Ask Eiksy</h2>
+    <details open id="settings"><summary>Provider settings</summary>
+      <label>OpenAI-compatible HTTPS base URL<input type="url" id="endpoint" placeholder="https://example.org/v1" autocomplete="off"></label>
+      <label>Model<input id="model" autocapitalize="off"></label>
+      <label>API token (optional)<input type="password" id="token" autocomplete="off"></label>
+    </details>
+    <label>Question<textarea id="question" placeholder="Check memory usage on this server"></textarea></label>
+    <small>Only this question goes to the provider. You approve each command. Results stay on the device.</small>
+    <button class="primary" id="ask">Send to provider</button>
+    <pre id="answer"></pre>
+  </div>
+</section>
+<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="mobile.js"></script>
+</body></html>

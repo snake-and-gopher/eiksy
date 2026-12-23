@@ -1,0 +1,50 @@
+name: Android preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/android-apk]
+    paths: ['android/**', 'frontend/package*.json', '.github/workflows/android-preview.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix frontend
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: node --check android/assets/mobile.js && android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eiksy-android-preview
+          path: android/build/eiksy-android-preview.apk
+          if-no-files-found: error
+      - name: Install and launch on Android 35
+        timeout-minutes: 12
+        run: |
+          sudo chmod 666 /dev/kvm
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager 'emulator' 'platform-tools' "$image"
+          echo no | avdmanager create avd --force --name preview --package "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd preview -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none >emulator.log 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          adb wait-for-device
+          until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done
+          adb shell input keyevent 82
+          adb install android/build/eiksy-android-preview.apk
+          adb shell am start -W -n com.snakeandgopher.eiksy.preview/.MainActivity
+          for i in {1..10}; do
+            sleep 3
+            adb shell uiautomator dump /sdcard/window.xml
+            if adb exec-out cat /sdcard/window.xml | grep 'Connect to a host' >/dev/null; then exit 0; fi
+          done
+          adb logcat -d -s AndroidRuntime chromium
+          exit 1

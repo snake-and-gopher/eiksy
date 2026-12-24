@@ -99,12 +99,12 @@ window.addEventListener('resize',layout);
 window.visualViewport?.addEventListener('resize',layout);
 if(window.ResizeObserver)new ResizeObserver(fitTerminal).observe($('screen'));
 layout();
-$('screen').onclick=()=>{
+$('screen').addEventListener('pointerup',()=>{
   if(!term)return;
   term.focus();
   term.scrollToBottom();
   Eiksy.keyboard();
-};
+},true);
 for(const key of document.querySelectorAll('#zoom button,#keys button')){
   key.addEventListener('pointerdown',e=>e.preventDefault());
 }

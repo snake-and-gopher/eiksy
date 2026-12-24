@@ -89,7 +89,8 @@ shell("settings","put","secure","show_ime_with_hard_keyboard",1)
 time.sleep(1)
 sizes.clear()
 shell("input","tap",350,before//2)
-time.sleep(2)
+time.sleep(4)
 after = bounds(find("Ctrl"))[3]
 print("Keyboard toolbar bottom",before,after,"PTY sizes",sizes)
-assert 0 < after < before-100 and sizes, f"Toolbar or PTY did not resize: {before}, {after}, {sizes}"
+ime = [line.strip() for line in shell("dumpsys","input_method").splitlines() if "mInputShown" in line or "mShowRequested" in line]
+assert 0 < after < before-100 and sizes, f"Toolbar or PTY did not resize: {before}, {after}, {sizes}, {ime}"

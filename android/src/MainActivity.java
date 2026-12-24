@@ -182,8 +182,13 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(active==null || destroyed)return;
                 page.requestFocus();
-                ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
-                    .showSoftInput(page,InputMethodManager.SHOW_IMPLICIT);
+                page.post(()->{
+                    if(active==null || destroyed)return;
+                    if(Build.VERSION.SDK_INT>=30 && page.getWindowInsetsController()!=null)
+                        page.getWindowInsetsController().show(WindowInsets.Type.ime());
+                    else ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
+                        .showSoftInput(page,0);
+                });
             });
         }
         @JavascriptInterface public int fontSize(){

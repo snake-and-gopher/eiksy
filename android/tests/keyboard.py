@@ -36,7 +36,9 @@ def serve():
             if not ready.wait(30):
                 return
             channel.sendall(b"line\r\n" * 80 + b"test $ ")
-            while channel.recv(256):
+            while data := channel.recv(256):
+                if b"\t" in data:
+                    tab_received.set()
                 channel.sendall(b"test $ ")
 
 
@@ -68,6 +70,7 @@ def find(label):
     raise AssertionError("Missing "+label+" in "+str([n.get("text") for n in nodes][:28]))
 
 
+tab_received = threading.Event()
 sizes = []
 ready = threading.Event()
 threading.Thread(target=serve, daemon=True).start()
@@ -94,6 +97,7 @@ tap(find("Trust host"))
 shell("settings","put","secure","show_ime_with_hard_keyboard",1)
 time.sleep(1)
 before = bounds(find("Ctrl"))[3]
+x1, y1, x2, y2 = bounds(find("Tab"))
 ready.set()
 time.sleep(1)
 sizes.clear()
@@ -102,4 +106,14 @@ time.sleep(4)
 after = bounds(find("Ctrl"))[3]
 print("Keyboard toolbar bottom",before,after,"PTY sizes",sizes)
 ime = [line.strip() for line in shell("dumpsys","input_method").splitlines() if "mInputShown" in line or "mShowRequested" in line]
-assert 0 < after < before-100 and sizes, f"Toolbar or PTY did not resize: {before}, {after}, {sizes}, {ime}"
+# WebView accessibility can cache old bounds. Tap Tab just above the
+# actual keyboard window and verify the byte received at the remote PTY.
+windows = shell("dumpsys", "window", "windows")
+frames = re.findall(r"\btype=ime frame=\[0,(\d+)\]\[\d+,\d+\] visible=true", windows)
+if not frames:
+    frames = re.findall(r"\bmFrame=\[0,(\d+)\]", windows.split(" InputMethod}",1)[-1])[:1]
+assert frames, str([l.strip() for l in windows.splitlines() if "type=ime " in l][:2])
+top = int(frames[0])
+assert 0 < top < before-100 and sizes, f"Keyboard or PTY did not resize: {before}, {top}, {sizes}, {ime}"
+shell("input","tap",(x1+x2)//2,top-(y2-y1)//2)
+assert tab_received.wait(5), f"Tab not received above IME: {top}, {before}, {after}, {sizes}, {x1}, {x2}"

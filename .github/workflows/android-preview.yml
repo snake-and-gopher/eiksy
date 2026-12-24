@@ -92,7 +92,7 @@ jobs:
           pip install -q paramiko==3.5.1
           python android/tests/keyboard.py 2>test-error || {
             cat test-error
-            echo "::error::$(tail -4 test-error | tr '\n' ' ' | head -c 800)"
+            echo "::error::$(tail -9 test-error | tr '\n' ' ' | head -c 800)"
             exit 1
           }
       - if: always()

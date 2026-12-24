@@ -58,7 +58,14 @@ def shell(*args):
 
 
 def screen():
-    shell("uiautomator", "dump", "/sdcard/ui.xml")
+    for attempt in range(3):
+        try:
+            shell("uiautomator", "dump", "/sdcard/ui.xml")
+            break
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 137 or attempt == 2:
+                raise
+            time.sleep(2)
     return list(ET.fromstring(shell("cat", "/sdcard/ui.xml")).iter("node"))
 
 

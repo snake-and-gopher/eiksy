@@ -79,13 +79,22 @@ assert len(fields)>=4, "Login form unavailable"
 for field, text in zip(fields[1:4], ["127.0.0.1","22","tester"]):
     tap(field)
     shell("input","text",text)
+    time.sleep(.6)
+    if "mInputShown=true" in shell("dumpsys","input_method"):
+        shell("input","keyevent","BACK")
+        time.sleep(.6)
+shell("input","swipe",550,1500,550,700,250)
+time.sleep(1)
 tap(find("Save session"))
 tap(find("tester@127.0.0.1:2222"))
+shell("input","swipe",550,1500,550,700,250)
+time.sleep(1)
 tap(next(n for n in screen() if n.get("text","").lower()=="connect"))
 tap(find("Trust host"))
+shell("settings","put","secure","show_ime_with_hard_keyboard",1)
+time.sleep(1)
 before = bounds(find("Ctrl"))[3]
 ready.set()
-shell("settings","put","secure","show_ime_with_hard_keyboard",1)
 time.sleep(1)
 sizes.clear()
 shell("input","tap",350,before//2)

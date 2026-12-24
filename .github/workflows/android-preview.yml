@@ -66,6 +66,7 @@ jobs:
         run: |
           adb shell am start -W -n com.snakeandgopher.eiksy.preview/.MainActivity
           for i in {1..10}; do
+            if [[ "$i" == 5 ]]; then adb shell wm dismiss-keyguard; adb shell am start -W -n com.snakeandgopher.eiksy.preview/.MainActivity; fi
             sleep 3
             adb shell uiautomator dump /sdcard/window.xml || continue
             if adb exec-out cat /sdcard/window.xml | grep 'New session' >/dev/null; then exit 0; fi

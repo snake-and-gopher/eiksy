@@ -13,6 +13,14 @@
 <main id="sessions">
   <div class="eyebrow">SSH WORKSPACE</div>
   <h1>Sessions</h1>
+    <details id="settings"><summary>⚙ AI settings</summary>
+      <label>OpenAI-compatible HTTPS base URL<input type="url" id="endpoint" placeholder="https://example.org/v1" autocomplete="off"></label>
+      <label>Model<input id="model" autocapitalize="off"></label>
+      <label>API token (optional)<input type="password" id="token" autocomplete="off"></label>
+      <small>Only the current question goes to the provider. Commands require approval and output stays on this device.</small>
+      <button id="saveAI" class="primary">Save AI settings</button>
+      <small id="aiNote" role="status"></small>
+    </details>
   <button id="newSession" class="primary">+ New session</button>
   <div id="profiles"></div>
   <small id="sessionNotice" role="status"></small>
@@ -31,11 +39,12 @@
   <button id="choose" hidden>Select private key</button>
   <small id="keyPath" role="status" hidden></small>
   <label><span id="secretLabel">Password</span><input id="secret" type="password" autocomplete="off"></label>
+  <label id="rememberRow"><input type="checkbox" id="remember"> Remember password or passphrase</label>
   <button id="submit" class="primary">Check Connection</button>
   <p id="notice" role="status"></p>
   <button id="save">Save Session</button>
   <button id="delete" hidden>Delete</button>
-  <small id="saveHint">Save the address, username and authentication method only. Verify the host fingerprint on first use.</small>
+  <small id="saveHint">Saved passwords are encrypted on this device. Private key files are never saved. Verify the host fingerprint on first use.</small>
 </main>
 <section id="session" hidden>
   <nav><button id="terminalTab">Terminal</button><button id="filesTab">SFTP</button><button id="aiTab">AI</button>
@@ -48,17 +57,9 @@
     <small id="count"></small><div id="listing"></div>
   </div>
   <div id="ai" hidden>
-    <div class="eyebrow">SESSION AGENT</div>
-    <h2>Ask Eiksy</h2>
-    <details open id="settings"><summary>Provider settings</summary>
-      <label>OpenAI-compatible HTTPS base URL<input type="url" id="endpoint" placeholder="https://example.org/v1" autocomplete="off"></label>
-      <label>Model<input id="model" autocapitalize="off"></label>
-      <label>API token (optional)<input type="password" id="token" autocomplete="off"></label>
-    </details>
-    <label>Question<textarea id="question" placeholder="Check memory usage on this server"></textarea></label>
-    <small>Only this question goes to the provider. You approve each command. Results stay on the device.</small>
-    <button class="primary" id="ask">Send to provider</button>
-    <pre id="answer"></pre>
+    <div id="chat" role="log" aria-label="Eiksy chat"></div>
+    <div class="bar"><textarea rows="2" id="question" aria-label="Message" placeholder="Ask Eiksy…"></textarea>
+    <button id="ask">Send</button></div>
   </div>
 </section>
 <script src="xterm.js"></script><script src="addon-fit.js"></script><script src="mobile.js"></script>

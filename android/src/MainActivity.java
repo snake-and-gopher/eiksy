@@ -200,18 +200,47 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String profiles(){
             JSONArray result=new JSONArray();
             for(Object row:getSharedPreferences("sessions",MODE_PRIVATE).getAll().values()){
-                try{result.put(new JSONObject((String)row));}catch(JSONException ignored){}
+                try{
+                    JSONObject item=new JSONObject((String)row);
+                    item.remove("secret");
+                    result.put(item);
+                }catch(JSONException ignored){}
             }
             return result.toString();
         }
-        @JavascriptInterface public String saveProfile(String id,String name,String host,int port,String user,boolean useKey){
+        private String scope(JSONObject p) throws JSONException {
+            return new JSONArray().put("ssh").put(p.getString("id")).put(p.getString("host"))
+                    .put(p.getInt("port")).put(p.getString("user")).put(p.getBoolean("useKey")).toString();
+        }
+        @JavascriptInterface public String profileSecret(String id){
+            try{
+                JSONObject p=new JSONObject(getSharedPreferences("sessions",MODE_PRIVATE).getString(id,""));
+                return Secrets.open(scope(p),p.optString("secret"));
+            }catch(Exception e){return null;}
+        }
+        @JavascriptInterface public boolean saveAI(String base,String model,String token){
+            try{
+                JSONObject settings=new JSONObject().put("base",base).put("model",model)
+                    .put("token",Secrets.seal("ai:"+base,token));
+                getPreferences(MODE_PRIVATE).edit().putString("ai",settings.toString()).apply();
+                return true;
+            }catch(Exception e){return false;}
+        }
+        @JavascriptInterface public String aiSettings(){
+            try{
+                JSONObject settings=new JSONObject(getPreferences(MODE_PRIVATE).getString("ai","{}"));
+                return settings.put("token",Secrets.open("ai:"+settings.optString("base"),settings.optString("token"))).toString();
+            }catch(Exception e){return "{}";}
+        }
+        @JavascriptInterface public String saveProfile(String id,String name,String host,int port,String user,boolean useKey,String secret){
             if(id.isEmpty())id=UUID.randomUUID().toString();
             try{
                 JSONObject profile=new JSONObject().put("id",id).put("name",name).put("host",host)
                     .put("port",port).put("user",user).put("useKey",useKey);
+                profile.put("secret",Secrets.seal(scope(profile),secret));
                 getSharedPreferences("sessions",MODE_PRIVATE).edit().putString(id,profile.toString()).apply();
                 return id;
-            }catch(JSONException e){return "";}
+            }catch(Exception e){return "";}
         }
         @JavascriptInterface public void deleteProfile(String id){
             getSharedPreferences("sessions",MODE_PRIVATE).edit().remove(id).apply();
@@ -316,7 +345,7 @@ public final class MainActivity extends Activity {
                     if(r!=active)return;
                     if(!confirm("Run diagnostic?",target+"\n\n"+cmd+"\n\nOutput stays on this device.","Run once")){
                         emit(r,"answer","Cancelled");
-                    }else if(r==active)emit(r,"answer","$ "+cmd+"\n"+r.runCheck(cmd));
+                    }else if(r==active)emit(r,"command","$ "+cmd+"\n"+r.runCheck(cmd));
                 }catch(Exception e){emit(r,"answer","Request failed. Check HTTPS endpoint, model, token and tool support.");}
             });
         }

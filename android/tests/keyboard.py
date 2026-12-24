@@ -9,7 +9,12 @@ import paramiko
 
 
 class Fixture(paramiko.ServerInterface):
-    def check_auth_none(self, username):
+    def get_allowed_auths(self, username):
+        return "password"
+
+    def check_auth_password(self, username, password):
+        if username != "tester" or password != "testOnly42":
+            return paramiko.AUTH_FAILED
         return paramiko.AUTH_SUCCESSFUL
 
     def check_channel_request(self, kind, chanid):
@@ -84,8 +89,8 @@ subprocess.run(["adb","reverse","tcp:2222","tcp:2222"],check=True)
 shell("settings","put","secure","show_ime_with_hard_keyboard",0)
 tap(find("New session"))
 fields = [n for n in screen() if n.get("class")=="android.widget.EditText"]
-assert len(fields)>=4, "Login form unavailable"
-for field, text in zip(fields[1:4], ["127.0.0.1","22","tester"]):
+assert len(fields)>=5, "Login form unavailable"
+for field, text in zip(fields[1:5], ["127.0.0.1","22","tester","testOnly42"]):
     tap(field)
     shell("input","text",text)
     time.sleep(.6)
@@ -97,7 +102,12 @@ time.sleep(1)
 tap(find("Check Connection"))
 tap(find("Trust host"))
 find("Connection successful")
+tap(next(n for n in screen() if n.get("class")=="android.widget.CheckBox"))
 tap(find("Save Session"))
+find("tester@127.0.0.1:2222")
+package = "com.snakeandgopher.eiksy.preview"
+shell("am","force-stop",package)
+shell("am","start","-W","-n",package+"/.MainActivity")
 find("tester@127.0.0.1:2222")
 tap(next(n for n in screen() if n.get("text","").lower()=="connect"))
 tap(find("Continue"))

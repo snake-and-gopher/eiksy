@@ -108,11 +108,10 @@ print("Keyboard toolbar bottom",before,after,"PTY sizes",sizes)
 ime = [line.strip() for line in shell("dumpsys","input_method").splitlines() if "mInputShown" in line or "mShowRequested" in line]
 # WebView accessibility can cache old bounds. Tap Tab just above the
 # actual keyboard window and verify the byte received at the remote PTY.
-windows = shell("dumpsys", "window", "windows")
-frames = re.findall(r"\btype=ime frame=\[0,(\d+)\]\[\d+,\d+\] visible=true", windows)
-if not frames:
-    frames = re.findall(r"\bmFrame=\[0,(\d+)\]", windows.split(" InputMethod}",1)[-1])[:1]
-assert frames, str([l.strip() for l in windows.splitlines() if "type=ime " in l][:2])
+windows = shell("dumpsys", "window", "displays")
+sources = [l.strip() for l in windows.splitlines() if re.search(r"type=ime\b",l,re.I)]
+frames = re.findall(r"frame=\[0,(\d+)\].*?visible=true", "\n".join(sources), re.I)
+assert frames, str(sources[:2] or [l.strip() for l in windows.splitlines() if 'ime' in l.lower()][:5])
 top = int(frames[0])
 assert 0 < top < before-100 and sizes, f"Keyboard or PTY did not resize: {before}, {top}, {sizes}, {ime}"
 shell("input","tap",(x1+x2)//2,top-(y2-y1)//2)

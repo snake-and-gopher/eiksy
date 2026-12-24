@@ -13,7 +13,9 @@
 <main id="sessions">
   <div class="eyebrow">SSH WORKSPACE</div>
   <h1>Sessions</h1>
-    <details id="settings"><summary>⚙ AI settings</summary>
+    <details id="settings"><summary>⚙ Settings</summary>
+    <div id="zoom"><span>Terminal font (px)</span><button id="smaller" aria-label="Smaller terminal font">A−</button><output id="size"></output><button id="larger" aria-label="Larger terminal font">A+</button></div>
+    <h2>AI settings</h2>
       <label>OpenAI-compatible HTTPS base URL<input type="url" id="endpoint" placeholder="https://example.org/v1" autocomplete="off"></label>
       <label>Model<input id="model" autocapitalize="off"></label>
       <label>API token (optional)<input type="password" id="token" autocomplete="off"></label>
@@ -39,22 +41,37 @@
   <button id="choose" hidden>Select private key</button>
   <small id="keyPath" role="status" hidden></small>
   <label><span id="secretLabel">Password</span><input id="secret" type="password" autocomplete="off"></label>
+  <label id="keyRow" hidden><input type="checkbox" id="rememberKey"> Save encrypted private key</label>
   <label id="rememberRow"><input type="checkbox" id="remember"> Remember password or passphrase</label>
   <button id="submit" class="primary">Check Connection</button>
   <p id="notice" role="status"></p>
   <button id="save">Save Session</button>
   <button id="delete" hidden>Delete</button>
-  <small id="saveHint">Saved passwords are encrypted on this device. Private key files are never saved. Verify the host fingerprint on first use.</small>
+  <small id="saveHint">Saved passwords are encrypted on this device. Uncheck a saved credential and save again to remove it. Verify the host fingerprint on first use.</small>
 </main>
 <section id="session" hidden>
   <nav><button id="terminalTab">Terminal</button><button id="filesTab">SFTP</button><button id="aiTab">AI</button>
-    <div id="zoom"><button id="smaller" aria-label="Smaller terminal font">A−</button><output id="size"></output><button id="larger" aria-label="Larger terminal font">A+</button></div></nav>
+</nav>
   <div id="terminal"><div id="screen"></div>
     <div id="keys"><button id="ctrl">Ctrl</button><button>Esc</button><button>Tab</button><button>↑</button><button>↓</button><button>←</button><button>→</button></div>
   </div>
   <div id="files" hidden>
+    <div id="fileBrowser">
     <div class="bar"><button id="up">↑ Up</button><code id="path">.</code><button id="refresh">Reload</button></div>
-    <small id="count"></small><div id="listing"></div>
+    <small id="count"></small><div id="listing"></div></div>
+    <div id="filePane" hidden>
+      <button id="returnFiles">‹ Files</button>
+      <h2 id="filename"></h2>
+      <div id="fileActions">
+        <button id="openText" class="primary">Open in text editor</button>
+        <button id="download">Download</button>
+      </div>
+      <div id="editPane" hidden>
+        <textarea id="editor" aria-label="File contents" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+        <button class="primary" id="saveFile">Save changes</button>
+      </div>
+      <small id="fileStatus" role="status"></small>
+    </div>
   </div>
   <div id="ai" hidden>
     <div id="chat" role="log" aria-label="Eiksy chat"></div>

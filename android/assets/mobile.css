@@ -53,9 +53,9 @@ header,nav,#keys{flex-shrink:0}
 #screen{position:relative;min-width:0}
 #screen>.xterm{position:absolute;inset:4px}
 #keys button,#zoom button{touch-action:manipulation}
-@media(max-width:360px){nav{gap:3px;padding-inline:4px}nav button{font-size:12px}#size{display:none}}
-#rememberRow{display:flex;align-items:center;gap:10px}
-#remember{width:20px;min-height:20px;margin:0;accent-color:#70dfc3}
+@media(max-width:360px){nav{gap:3px;padding-inline:4px}nav button{font-size:12px}}
+#keyRow,#rememberRow{display:flex;align-items:center;gap:10px}
+#rememberKey,#remember{width:20px;min-height:20px;margin:0;accent-color:#70dfc3}
 #settings{background:#19232e;border-radius:12px;padding:4px 14px}
 #ai{display:flex;flex:1;flex-direction:column;padding:8px 12px;min-width:0}
 #chat{flex:1;overflow:auto;min-height:0}
@@ -66,3 +66,10 @@ header,nav,#keys{flex-shrink:0}
 .message pre{white-space:pre;overflow-x:auto;overflow-wrap:normal;word-break:normal;tab-size:4;background:#090f17;color:#d5e7fc;border-radius:8px;padding:12px;font:13px/1.55 monospace;margin:0}
 #question{min-width:0;margin:0;resize:none}
 #ask{background:#70dfc3;color:#0b2824}
+#zoom{padding:8px 0 16px;gap:12px;border-bottom:1px solid #304050}
+#zoom span{flex:1}
+#zoom button{min-width:44px}
+#size{font-size:16px}
+#filename{overflow-wrap:anywhere;font-size:17px;margin:12px 0}
+#editor{font:14px/1.5 monospace;white-space:pre;overflow:auto;height:48vh;tab-size:4;resize:vertical}
+#fileStatus{margin-top:10px;color:#8ee1cd}

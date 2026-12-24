@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 let term, fit, ctrl=false, path='.', loaded=false;
-let profileId='', font=Eiksy.fontSize();
+let savedKey='',profileId='', font=Eiksy.fontSize();
 function showSessions(note=''){
   clearKey();
   $('login').hidden=true;
@@ -43,6 +43,11 @@ function edit(p={},connecting=false){
   $('auth').selectedIndex=p.useKey?1:0;
   $('auth').onchange();
   $('rememberRow').hidden=connecting;
+  if(p.useKey && p.keyLabel){
+    receive('key',p.keyLabel+' · Saved on device');
+    savedKey=profileId;
+    $('rememberKey').checked=true;
+  }
   const saved=profileId?Eiksy.profileSecret(profileId):'';
   $('secret').value=saved||'';
   $('remember').checked=!!saved;
@@ -54,6 +59,7 @@ function goBack(){
     return true;
   }
   if(!$('session').hidden){
+    if(!$('files').hidden&&!$('filePane').hidden){leaveFile();return true;}
     tab('terminal');
     return true;
   }
@@ -74,11 +80,7 @@ function zoom(delta){
   $('size').textContent=font;
   $('smaller').disabled=font===8;
   $('larger').disabled=font===22;
-  if(term){
-    term.options.fontSize=font;
-    Eiksy.setFontSize(font);
-    requestAnimationFrame(fitTerminal);
-  }
+  if(delta)Eiksy.setFontSize(font);
 }
 $('smaller').onclick=()=>zoom(-1);
 $('larger').onclick=()=>zoom(1);
@@ -90,7 +92,7 @@ function fitTerminal(){
   Eiksy.resize(term.cols,term.rows);
 }
 function tab(id){
-  $('zoom').hidden=id!=='terminal';
+
   for(const key of ['terminal','files','ai']){
     $(key).hidden=id!==key;
     $(key+'Tab').classList.toggle('active',id===key);
@@ -122,9 +124,11 @@ for(const key of document.querySelectorAll('#zoom button,#keys button')){
   key.addEventListener('pointerdown',e=>e.preventDefault());
 }
 function busy(value){
-  for(const id of ['remember','submit','host','user','port','secret','auth','choose','back','save','delete','name'])$(id).disabled=value;
+  for(const id of ['rememberKey','remember','submit','host','user','port','secret','auth','choose','back','save','delete','name'])$(id).disabled=value;
 }
 function clearKey(){
+  savedKey='';
+  $('rememberKey').checked=false;
   $('keyPath').hidden=true;
   $('keyPath').textContent='';
   $('choose').textContent='Select private key';
@@ -135,6 +139,7 @@ $('auth').onchange=()=>{
   const key=$('auth').selectedIndex===1;
   $('secretLabel').textContent=key?'Key passphrase (optional)':'Password';
   $('choose').hidden=!key;
+  $('keyRow').hidden=!key||$('details').hidden;
   clearKey();
 };
 for(const id of ['host','port'])$(id).oninput=()=>{$('secret').value='';};
@@ -149,7 +154,11 @@ function submit(save){
     return;
   }
   if(save){
-    const savedId=Eiksy.saveProfile(profileId,$('name').value.trim()||host,host,port,user,$('auth').selectedIndex===1,$('remember').checked?$('secret').value:'');
+    if($('rememberKey').checked && $('keyPath').hidden){
+      $('notice').textContent='Select a private key first.';
+      return;
+    }
+    const savedId=Eiksy.saveProfile(profileId,$('name').value.trim()||host,host,port,user,$('auth').selectedIndex===1,$('remember').checked?$('secret').value:'',$('rememberKey').checked,!!savedKey);
     if(savedId)showSessions('Session saved.');
     else $('notice').textContent='Could not save session.';
     return;
@@ -157,10 +166,17 @@ function submit(save){
   busy(true);
   const checkOnly=!$('details').hidden;
   $('notice').textContent=checkOnly?'Checking…':'Connecting…';
-  Eiksy.connect(host,port,user,$('secret').value,$('auth').selectedIndex===1,80,24,checkOnly);
+  Eiksy.connect(host,port,user,$('secret').value,$('auth').selectedIndex===1,80,24,checkOnly,savedKey);
 
 };
-$('disconnect').onclick=()=>Eiksy.disconnect();
+$('disconnect').onclick=()=>{
+  if(dirty()||working){
+    tab('files');
+    $('fileStatus').textContent=working?'Wait for the file operation to finish.':'Save or discard changes before disconnecting.';
+    return;
+  }
+  Eiksy.disconnect();
+};
 function control(on){
   ctrl=on;
   $('ctrl').classList.toggle('active',on);
@@ -191,20 +207,70 @@ function files([dir,entries]){
   loaded=true;
   path=dir;
   $('path').textContent=dir;
-  $('count').textContent=entries.length>=1000?'First 1000 entries':entries.length+' entries · Read only';
+  $('count').textContent=entries.length>=1000?'First 1000 entries':entries.length+' entries';
   $('listing').replaceChildren();
   entries.sort((a,b)=>Number(b[1])-Number(a[1])||a[0].localeCompare(b[0]));
   for(const [name,folder,size] of entries){
-    const row=document.createElement(folder?'button':'div');
+    const row=document.createElement('button');
     row.textContent=name;
     const detail=document.createElement('small');
     detail.textContent=folder?'›':size.toLocaleString()+' B';
     row.append(detail);
-    if(folder)row.onclick=()=>list(dir.replace(/\/$/,'')+'/'+name);
+    const full=dir.replace(/\/$/,'')+'/'+name;
+    row.onclick=()=>folder?list(full):selectFile(full,name);
     $('listing').append(row);
   }
   $('files').scrollTop=0;
 }
+let selectedFile='',baseline='',working=false;
+function fileStatus(note,busy=false){
+  working=busy;
+  $('fileStatus').textContent=note;
+  $('editor').readOnly=busy;
+  for(const id of ['openText','download','returnFiles'])$(id).disabled=busy;
+  $('saveFile').disabled=busy||$('editor').value===baseline;
+}
+function selectFile(full,name){
+  selectedFile=full;
+  $('filename').textContent=name;
+  $('fileBrowser').hidden=true;
+  $('filePane').hidden=false;
+  $('files').scrollTop=0;
+  fileStatus('');
+}
+function dirty(){
+  return !$('editPane').hidden && $('editor').value!==baseline;
+}
+function leaveFile(force=false){
+  if(!force && working)return;
+  if(!force && dirty() && $('returnFiles').textContent!=='Discard changes'){
+    $('returnFiles').textContent='Discard changes';
+    return;
+  }
+  Eiksy.closeEditor();
+  $('returnFiles').textContent='‹ Files';
+  $('filePane').hidden=$('editPane').hidden=true;
+  $('fileBrowser').hidden=$('fileActions').hidden=false;
+  $('editor').value=selectedFile=baseline=$('filename').textContent='';
+  fileStatus('');
+}
+$('returnFiles').onclick=()=>leaveFile();
+$('openText').onclick=()=>{
+  fileStatus('Opening…',true);
+  Eiksy.editFile(selectedFile);
+};
+$('download').onclick=()=>{
+  fileStatus('Choose destination…',true);
+  Eiksy.download(selectedFile);
+};
+$('editor').oninput=()=>{
+  $('returnFiles').textContent='‹ Files';
+  fileStatus('');
+};
+$('saveFile').onclick=()=>{
+  fileStatus('Saving…',true);
+  Eiksy.saveFile($('editor').value);
+};
 function loadAI(){
   const settings=JSON.parse(Eiksy.aiSettings());
   $('endpoint').value=settings.base||'';
@@ -265,6 +331,7 @@ $('ask').onclick=()=>{
 function receive(event,value){
   switch(event){
     case 'key':
+      savedKey='';
       if(!$('keyPath').hidden)$('secret').value='';
       $('keyPath').textContent=value;
       $('keyPath').hidden=false;
@@ -292,6 +359,7 @@ function receive(event,value){
       term?.dispose();
       term=null;
       $('screen').replaceChildren();
+      leaveFile(true);
       $('listing').replaceChildren();
       $('question').value='';
       $('chat').replaceChildren();
@@ -307,6 +375,20 @@ function receive(event,value){
       if(connected)showSessions(value);
       break;
     }
+    case 'editor':
+      $('fileActions').hidden=true;
+      $('editPane').hidden=false;
+      $('editor').value=value;
+      baseline=$('editor').value;
+      fileStatus('');
+      break;
+    case 'saved':
+      baseline=$('editor').value;
+      $('returnFiles').textContent='‹ Files';
+      list(path);
+      fileStatus(value);
+      break;
+    case 'fileStatus': fileStatus(value);break;
     case 'files': files(JSON.parse(value));break;
     case 'fileError': $('count').textContent=value;break;
     case 'command':

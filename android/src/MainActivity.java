@@ -30,6 +30,9 @@ public final class MainActivity extends Activity {
     private volatile Remote active;
     private volatile boolean destroyed;
     private volatile Uri selected;
+    private Remote downloadOwner,editorOwner;
+    private String downloadPath;
+    private TextFile editor;
     private volatile String target;
     private static final String HOME="file:///android_asset/index.html";
 
@@ -150,6 +153,31 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==2){
+            Remote r=downloadOwner;
+            String path=downloadPath;
+            downloadOwner=null;
+            downloadPath=null;
+            if(r==null||r!=active)return;
+            Uri uri=data==null?null:data.getData();
+            if(result!=RESULT_OK||uri==null||!"content".equals(uri.getScheme())){
+                emit(r,"fileStatus","Download cancelled.");
+                return;
+            }
+            listings.execute(()->{
+                if(r!=active)return;
+                try{
+                    try(InputStream in=r.files().get(TextFile.literal(path));
+                        OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                        byte[] chunk=new byte[32768];
+                        int n;
+                        while((n=in.read(chunk))!=-1)out.write(chunk,0,n);
+                    }
+                    emit(r,"fileStatus","Download complete.");
+                }catch(Exception e){emit(r,"fileStatus","Download failed. Local file may be incomplete.");}
+            });
+            return;
+        }
         if(code!=1 || result!=RESULT_OK || data==null || data.getData()==null)return;
         Uri uri=data.getData();
         if(!"content".equals(uri.getScheme()))return;
@@ -203,6 +231,7 @@ public final class MainActivity extends Activity {
                 try{
                     JSONObject item=new JSONObject((String)row);
                     item.remove("secret");
+                    item.remove("privateKey");
                     result.put(item);
                 }catch(JSONException ignored){}
             }
@@ -232,11 +261,19 @@ public final class MainActivity extends Activity {
                 return settings.put("token",Secrets.open("ai:"+settings.optString("base"),settings.optString("token"))).toString();
             }catch(Exception e){return "{}";}
         }
-        @JavascriptInterface public String saveProfile(String id,String name,String host,int port,String user,boolean useKey,String secret){
+        @JavascriptInterface public String saveProfile(String id,String name,String host,int port,String user,boolean useKey,String secret,boolean rememberKey,boolean reuse){
             if(id.isEmpty())id=UUID.randomUUID().toString();
             try{
                 JSONObject profile=new JSONObject().put("id",id).put("name",name).put("host",host)
                     .put("port",port).put("user",user).put("useKey",useKey);
+                if(useKey && rememberKey){
+                    byte[] key=loadKey(selected,reuse?id:"");
+                    try{
+                        profile.put("privateKey",Secrets.seal("key:"+id,Base64.getEncoder().encodeToString(key)));
+                        String label=selected==null?storedProfile(id).getString("keyLabel"):describeKey(selected).split("\n")[0];
+                        profile.put("keyLabel",label);
+                    }finally{Arrays.fill(key,(byte)0);}
+                }
                 profile.put("secret",Secrets.seal(scope(profile),secret));
                 getSharedPreferences("sessions",MODE_PRIVATE).edit().putString(id,profile.toString()).apply();
                 return id;
@@ -246,21 +283,28 @@ public final class MainActivity extends Activity {
             getSharedPreferences("sessions",MODE_PRIVATE).edit().remove(id).apply();
         }
 
+        private JSONObject storedProfile(String id) throws Exception {
+            return new JSONObject(getSharedPreferences("sessions",MODE_PRIVATE).getString(id,""));
+        }
+        private byte[] loadKey(Uri document,String id) throws Exception {
+            if(document!=null)return read(getContentResolver().openInputStream(document),65536);
+            return Base64.getDecoder().decode(Secrets.open("key:"+id,storedProfile(id).getString("privateKey")));
+        }
         @JavascriptInterface public void chooseKey(){
             runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
         }
         @JavascriptInterface public void forgetKey(){selected=null;}
-        @JavascriptInterface public void connect(String host,int port,String user,String password,boolean useKey,int cols,int rows,boolean checkOnly){
+        @JavascriptInterface public void connect(String host,int port,String user,String password,boolean useKey,int cols,int rows,boolean checkOnly,String savedKey){
             Uri document=useKey?selected:null;
             background.execute(()->{
                 Remote r=null;
                 byte[] key=null;
                 try{
                     if(useKey){
-                        if(document==null){finishSession(null,"Select a private key first.");return;}
+                        if(document==null && savedKey.isEmpty()){finishSession(null,"Select a private key first.");return;}
                         try{
-                            key=read(getContentResolver().openInputStream(document),65536);
+                            key=loadKey(document,savedKey);
                         }catch(Exception e){
                             finishSession(null,"Cannot read private key. Select it again (64 KiB max).");
                             return;
@@ -306,6 +350,46 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void resize(int cols,int rows){
             Remote r=active;
             if(r!=null)writer.execute(()->{if(active==r)r.resize(cols,rows);});
+        }
+        @JavascriptInterface public void download(String path){
+            Remote r=active;
+            runOnUiThread(()->{
+                if(r==null||r!=active||downloadOwner!=null)return;
+                downloadOwner=r;
+                downloadPath=path;
+                try{
+                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
+                        .putExtra(Intent.EXTRA_TITLE,path.substring(path.lastIndexOf('/')+1)),2);
+                }catch(Exception e){
+                    downloadOwner=null;
+                    emit(r,"fileStatus","Cannot open the Android file picker.");
+                }
+            });
+        }
+        @JavascriptInterface public void editFile(String path){
+            Remote r=active;
+            listings.execute(()->{
+                if(r==null||r!=active)return;
+                try{
+                    editor=new TextFile(r.files(),path);
+                    editorOwner=r;
+                    emit(r,"editor",editor.text);
+                }catch(Exception e){emit(r,"fileStatus",e instanceof IOException?e.getMessage():"Cannot open file.");}
+            });
+        }
+        @JavascriptInterface public void closeEditor(){
+            listings.execute(()->{editor=null;editorOwner=null;});
+        }
+        @JavascriptInterface public void saveFile(String value){
+            Remote r=active;
+            listings.execute(()->{
+                if(r==null||r!=active||editorOwner!=r||editor==null)return;
+                try{
+                    editor.save(r.files(),value);
+                    emit(r,"saved","Saved on server.");
+                }catch(Exception e){emit(r,"fileStatus",e instanceof IOException?e.getMessage():"Save failed. Check permissions.");}
+            });
         }
         @JavascriptInterface public void list(String path){
             Remote r=active;

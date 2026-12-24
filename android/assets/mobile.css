@@ -43,7 +43,11 @@ header,nav,#keys{flex-shrink:0}
 #save,#delete{margin:0 4px 12px 0}
 #delete{color:#ffac9e}
 .profile{display:block;width:100%;text-align:left;margin:0 0 10px;padding:15px;overflow-wrap:anywhere}
-.profile small{margin-top:5px}
+.profile small{margin:5px 0 12px}
+.profile{background:#19232e;border-radius:10px}
+.profile button{margin-right:8px;min-width:84px}
+.profile button:first-of-type{background:#70dfc3;color:#0b2824}
+#title{overflow-wrap:anywhere}
 #zoom{display:flex;align-items:center;gap:4px}
 #zoom button{padding:5px;min-width:34px}
 #size{color:#a9bed0;font-size:12px}

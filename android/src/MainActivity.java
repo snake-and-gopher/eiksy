@@ -222,7 +222,7 @@ public final class MainActivity extends Activity {
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
         }
         @JavascriptInterface public void forgetKey(){selected=null;}
-        @JavascriptInterface public void connect(String host,int port,String user,String password,boolean useKey,int cols,int rows){
+        @JavascriptInterface public void connect(String host,int port,String user,String password,boolean useKey,int cols,int rows,boolean checkOnly){
             Uri document=useKey?selected:null;
             background.execute(()->{
                 Remote r=null;
@@ -244,6 +244,12 @@ public final class MainActivity extends Activity {
                         if(active!=null || destroyed){r.close();return;}
                         active=r;
                         target=user+"@"+address;
+                    }
+                    if(checkOnly){
+                        r.authenticate();
+                        r.close();
+                        finishSession(r,"Connection successful");
+                        return;
                     }
                     InputStream out=r.connect(cols,rows);
                     selected=null;

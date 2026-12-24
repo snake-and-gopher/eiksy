@@ -64,10 +64,13 @@ final class Remote implements Closeable {
         });
     }
 
-    InputStream connect(int cols,int rows) throws Exception {
+    void authenticate() throws Exception {
         if (closed) throw new IOException("Disconnected");
         session.connect(20000);
         if (closed) {session.disconnect();throw new IOException("Disconnected");}
+    }
+    InputStream connect(int cols,int rows) throws Exception {
+        authenticate();
         session.setServerAliveInterval(20000);
         shell=(ChannelShell)session.openChannel("shell");
         shell.setPtyType("xterm-256color",cols,rows,0,0);

@@ -20,20 +20,22 @@
 <main id="login" hidden>
   <button id="back">‹ Sessions</button>
 
-  <h1>Connect to a host</h1>
+  <h1 id="title">New session</h1>
+  <div id="details">
   <label>Session name (optional)<input id="name" maxlength="80" placeholder="Use hostname"></label>
   <div class="pair"><label>Host<input id="host" placeholder="server.example.org" autocapitalize="off" spellcheck="false"></label>
   <label>Port<input id="port" value="22" type="number" min="1" max="65535"></label></div>
   <label>Username<input id="user" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
   <label>Authentication<select id="auth"><option>Password</option><option>Private key</option></select></label>
+  </div>
   <button id="choose" hidden>Select private key</button>
   <small id="keyPath" role="status" hidden></small>
   <label><span id="secretLabel">Password</span><input id="secret" type="password" autocomplete="off"></label>
-  <button id="connect" class="primary">Connect</button>
+  <button id="submit" class="primary">Check Connection</button>
   <p id="notice" role="status"></p>
-  <button id="save">Save session</button>
+  <button id="save">Save Session</button>
   <button id="delete" hidden>Delete</button>
-  <small>Save the address, username and authentication method only. Verify the host fingerprint on first use.</small>
+  <small id="saveHint">Save the address, username and authentication method only. Verify the host fingerprint on first use.</small>
 </main>
 <section id="session" hidden>
   <nav><button id="terminalTab">Terminal</button><button id="filesTab">SFTP</button><button id="aiTab">AI</button>

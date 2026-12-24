@@ -9,23 +9,31 @@ function showSessions(note=''){
   $('profiles').replaceChildren();
   const profiles=JSON.parse(Eiksy.profiles()).sort((a,b)=>a.name.localeCompare(b.name));
   for(const p of profiles){
-    const button=document.createElement('button');
-    button.className='profile';
-    button.textContent=p.name;
+    const row=document.createElement('div');
+    row.className='profile';
+    row.textContent=p.name;
     const sub=document.createElement('small');
     sub.textContent=p.user+'@'+p.host+':'+p.port+' · '+(p.useKey?'Private key':'Password');
-    button.append(sub);
-    button.onclick=()=>edit(p);
-    $('profiles').append(button);
+    const connect=document.createElement('button');
+    connect.textContent='Connect';
+    connect.onclick=()=>edit(p,true);
+    const settings=document.createElement('button');
+    settings.textContent='Edit';
+    settings.onclick=()=>edit(p);
+    row.append(sub,connect,settings);
+    $('profiles').append(row);
   }
   $('sessionNotice').textContent=note||(!profiles.length?'Create a session to connect to your first host.':'');
 }
-function edit(p={}){
+function edit(p={},connecting=false){
+  $('details').hidden=$('save').hidden=$('saveHint').hidden=connecting;
+  $('title').textContent=connecting?p.user+'@'+p.host+':'+p.port:(p.id?'Edit session':'New session');
+  $('submit').textContent=connecting?'Continue':'Check Connection';
   profileId=p.id||'';
   $('sessions').hidden=true;
   $('login').hidden=false;
   $('login').scrollTop=0;
-  $('delete').hidden=!profileId;
+  $('delete').hidden=connecting||!profileId;
   $('delete').textContent='Delete';
   $('name').value=p.name||'';
   $('host').value=p.host||'';
@@ -37,7 +45,7 @@ function edit(p={}){
 }
 function goBack(){
   if(!$('login').hidden){
-    if(!$('connect').disabled)showSessions();
+    if(!$('submit').disabled)showSessions();
     return true;
   }
   if(!$('session').hidden){
@@ -109,7 +117,7 @@ for(const key of document.querySelectorAll('#zoom button,#keys button')){
   key.addEventListener('pointerdown',e=>e.preventDefault());
 }
 function busy(value){
-  for(const id of ['connect','host','user','port','secret','auth','choose','back','save','delete','name'])$(id).disabled=value;
+  for(const id of ['submit','host','user','port','secret','auth','choose','back','save','delete','name'])$(id).disabled=value;
 }
 function clearKey(){
   $('keyPath').hidden=true;
@@ -126,7 +134,7 @@ $('auth').onchange=()=>{
 };
 $('choose').onclick=()=>Eiksy.chooseKey();
 $('save').onclick=()=>submit(true);
-$('connect').onclick=()=>submit(false);
+$('submit').onclick=()=>submit(false);
 function submit(save){
   const port=Number($('port').value);
   const host=$('host').value.trim(),user=$('user').value.trim();
@@ -141,8 +149,9 @@ function submit(save){
     return;
   }
   busy(true);
-  $('notice').textContent='Connecting…';
-  Eiksy.connect(host,port,user,$('secret').value,$('auth').selectedIndex===1,80,24);
+  const checkOnly=!$('details').hidden;
+  $('notice').textContent=checkOnly?'Checking…':'Connecting…';
+  Eiksy.connect(host,port,user,$('secret').value,$('auth').selectedIndex===1,80,24,checkOnly);
   if(!$('auth').selectedIndex)$('secret').value='';
 };
 $('disconnect').onclick=()=>Eiksy.disconnect();

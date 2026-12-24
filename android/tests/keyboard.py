@@ -28,9 +28,15 @@ class Fixture(paramiko.ServerInterface):
 
 def serve():
     with socket.create_server(("127.0.0.1", 2222)) as server:
+        key = paramiko.RSAKey.generate(2048)
+        client, _ = server.accept()
+        with paramiko.Transport(client) as probe:
+            probe.add_server_key(key)
+            probe.start_server(server=Fixture())
+            assert probe.accept(30) is None and not probe.is_active(), "Check opened a channel or stayed connected"
         client, _ = server.accept()
         with paramiko.Transport(client) as transport:
-            transport.add_server_key(paramiko.RSAKey.generate(2048))
+            transport.add_server_key(key)
             transport.start_server(server=Fixture())
             channel = transport.accept(30)
             if not ready.wait(30):
@@ -88,12 +94,13 @@ for field, text in zip(fields[1:4], ["127.0.0.1","22","tester"]):
         time.sleep(.6)
 shell("input","swipe",550,1500,550,700,250)
 time.sleep(1)
-tap(find("Save session"))
-tap(find("tester@127.0.0.1:2222"))
-shell("input","swipe",550,1500,550,700,250)
-time.sleep(1)
-tap(next(n for n in screen() if n.get("text","").lower()=="connect"))
+tap(find("Check Connection"))
 tap(find("Trust host"))
+find("Connection successful")
+tap(find("Save Session"))
+find("tester@127.0.0.1:2222")
+tap(next(n for n in screen() if n.get("text","").lower()=="connect"))
+tap(find("Continue"))
 shell("settings","put","secure","show_ime_with_hard_keyboard",1)
 time.sleep(1)
 before = bounds(find("Ctrl"))[3]

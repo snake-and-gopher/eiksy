@@ -72,6 +72,12 @@ jobs:
             if [[ "$i" == 5 ]]; then adb shell wm dismiss-keyguard; adb shell am start -W -n com.snakeandgopher.eiksy.preview/.MainActivity; fi
             sleep 3
             adb shell uiautomator dump /sdcard/window.xml || continue
+            if adb shell dumpsys window | grep "mCurrentFocus=.*Application Not Responding: com.android.launcher3" >/dev/null; then
+              adb shell input keyevent BACK
+              adb shell am force-stop com.android.launcher3
+              adb shell am start -W -n com.snakeandgopher.eiksy.preview/.MainActivity
+              continue
+            fi
             if adb exec-out cat /sdcard/window.xml | grep 'New session' >/dev/null; then exit 0; fi
           done
           echo "::error::$(adb shell dumpsys window | grep mCurrentFocus | head -1) $(adb shell cat /sdcard/window.xml | grep -oE 'text="[^"]+"' | head -10 | tr "\n" " ")"

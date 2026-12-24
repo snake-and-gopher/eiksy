@@ -7,6 +7,26 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
 final class Remote implements Closeable {
+    static final class KeyError extends IOException {
+        private static final long serialVersionUID=1L;
+        KeyError(String message){super(message);}
+    }
+    private static void unlock(JSch ssh,byte[] key,String password) throws KeyError {
+        byte[] phrase=password.getBytes(StandardCharsets.UTF_8);
+        try{
+            ssh.addIdentity("selected key",key,null,null);
+            Identity identity=ssh.getIdentityRepository().getIdentities().firstElement();
+            if(!identity.isEncrypted())return;
+            if(phrase.length==0)throw new KeyError("This private key requires a passphrase.");
+            if(!identity.setPassphrase(phrase))
+                throw new KeyError("Cannot unlock key. Check the passphrase and key format.");
+        }catch(JSchException | RuntimeException e){
+            throw new KeyError("Cannot open private key. Choose a supported private key, not a .pub file.");
+        }finally{
+            Arrays.fill(phrase,(byte)0);
+        }
+    }
+
     interface Trust {
         boolean verify(String fingerprint);
     }
@@ -20,8 +40,7 @@ final class Remote implements Closeable {
         if (!host.matches("[a-zA-Z0-9.:_-]+") || port<1 || port>65535 || user.trim().isEmpty())
             throw new IOException("Check host, port and username");
         JSch ssh = new JSch();
-        if (key != null) ssh.addIdentity("selected key", key, null,
-            password.isEmpty() ? null : password.getBytes(StandardCharsets.UTF_8));
+        if(key!=null)unlock(ssh,key,password);
         session = ssh.getSession(user,host,port);
         session.setConfig("StrictHostKeyChecking","yes");
         session.setConfig("PreferredAuthentications",key == null ? "password" : "publickey");

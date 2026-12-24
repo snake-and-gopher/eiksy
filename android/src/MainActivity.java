@@ -3,6 +3,13 @@ package com.snakeandgopher.eiksy.preview;
 import android.app.*;
 import android.content.*;
 import android.os.Bundle;
+import android.os.Build;
+import android.widget.FrameLayout;
+import android.view.inputmethod.InputMethodManager;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.view.*;
 import android.webkit.*;
 import com.jcraft.jsch.ChannelSftp;
@@ -22,7 +29,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService listings=Executors.newSingleThreadExecutor();
     private volatile Remote active;
     private volatile boolean destroyed;
-    private volatile byte[] selected;
+    private volatile Uri selected;
     private volatile String target;
     private static final String HOME="file:///android_asset/index.html";
 
@@ -31,11 +38,19 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         page=new WebView(this);
         page.setBackgroundColor(0xff10171f);
-        page.setOnApplyWindowInsetsListener((v,i)->{
-            v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),
-                i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
-            return i.consumeSystemWindowInsets();
-        });
+        // Resize the WebView itself. Padding inside WebView leaves the DOM viewport
+        // behind the IME on edge-to-edge devices.
+        FrameLayout root=new FrameLayout(this);
+        root.addView(page);
+        if(Build.VERSION.SDK_INT>=30){
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets safe=insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        } // Android 9 and 10 use adjustResize from the manifest.
         WebSettings s=page.getSettings();
         s.setJavaScriptEnabled(true);
         s.setAllowFileAccess(false);
@@ -47,7 +62,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
         });
         page.addJavascriptInterface(new Bridge(),"Eiksy");
-        setContentView(page);
+        setContentView(root);
         page.loadUrl(HOME);
     }
 
@@ -114,37 +129,119 @@ public final class MainActivity extends Activity {
             return out.toByteArray();
         }
     }
+    private String describeKey(Uri uri){
+        // SAF grants a document URI. Only the external storage provider exposes
+        // a volume-relative path. Never interpret a provider URI as a file path.
+        String location=uri.buildUpon().clearQuery().fragment(null).build().toString();
+        if("com.android.externalstorage.documents".equals(uri.getAuthority())
+                && DocumentsContract.isDocumentUri(this,uri)){
+            String id=DocumentsContract.getDocumentId(uri);
+            int split=id.indexOf(':');
+            if(split>0){
+                String volume=id.substring(0,split);
+                location=("primary".equals(volume)?"Internal storage":volume)+"/"+id.substring(split+1);
+            }
+        }
+        try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(c!=null && c.moveToFirst() && !c.isNull(0))return c.getString(0)+"\n"+location;
+        }catch(RuntimeException ignored){ /* Some document providers omit metadata. */ }
+        return location;
+    }
+
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
         if(code!=1 || result!=RESULT_OK || data==null || data.getData()==null)return;
-        try{
-            if(!"content".equals(data.getData().getScheme()))throw new IOException();
-            selected=read(getContentResolver().openInputStream(data.getData()),65536);
-            emit(null,"key","Private key selected");
-        }catch(Exception e){selected=null;emit(null,"key","Cannot read key (64 KiB max)");}
+        Uri uri=data.getData();
+        if(!"content".equals(uri.getScheme()))return;
+        selected=uri;
+        emit(null,"key",describeKey(uri));
+    }
+
+    private String connectionError(Throwable error,boolean useKey){
+        if(error instanceof Remote.KeyError)return error.getMessage();
+        if(error instanceof com.jcraft.jsch.JSchChangedHostKeyException)
+            return "Host fingerprint changed or was not approved. Verify it before connecting.";
+        if(error instanceof com.jcraft.jsch.JSchException){
+            String message=String.valueOf(error.getMessage());
+            if(message.startsWith("Auth fail") || message.startsWith("USERAUTH"))
+                return useKey?"Server rejected the SSH key. Check username and authorized_keys."
+                    :"Server rejected password authentication. Check username and password.";
+            if(message.contains("Algorithm negotiation"))return "No compatible SSH algorithm on this server.";
+        }
+        return "SSH connection failed. Check host, port and network. "+error.getClass().getSimpleName();
+    }
+
+    @Override public void onBackPressed(){
+        page.evaluateJavascript("goBack()",result->{
+            if(!"true".equals(result) && !destroyed)super.onBackPressed();
+        });
     }
 
     public final class Bridge {
+        @JavascriptInterface public void keyboard(){
+            runOnUiThread(()->{
+                if(active==null || destroyed)return;
+                page.requestFocus();
+                ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
+                    .showSoftInput(page,InputMethodManager.SHOW_IMPLICIT);
+            });
+        }
+        @JavascriptInterface public int fontSize(){
+            return getPreferences(MODE_PRIVATE).getInt("font",11);
+        }
+        @JavascriptInterface public void setFontSize(int px){
+            if(px>=8 && px<=22)getPreferences(MODE_PRIVATE).edit().putInt("font",px).apply();
+        }
+        @JavascriptInterface public String profiles(){
+            JSONArray result=new JSONArray();
+            for(Object row:getSharedPreferences("sessions",MODE_PRIVATE).getAll().values()){
+                try{result.put(new JSONObject((String)row));}catch(JSONException ignored){}
+            }
+            return result.toString();
+        }
+        @JavascriptInterface public String saveProfile(String id,String name,String host,int port,String user,boolean useKey){
+            if(id.isEmpty())id=UUID.randomUUID().toString();
+            try{
+                JSONObject profile=new JSONObject().put("id",id).put("name",name).put("host",host)
+                    .put("port",port).put("user",user).put("useKey",useKey);
+                getSharedPreferences("sessions",MODE_PRIVATE).edit().putString(id,profile.toString()).apply();
+                return id;
+            }catch(JSONException e){return "";}
+        }
+        @JavascriptInterface public void deleteProfile(String id){
+            getSharedPreferences("sessions",MODE_PRIVATE).edit().remove(id).apply();
+        }
+
         @JavascriptInterface public void chooseKey(){
             runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
         }
         @JavascriptInterface public void forgetKey(){selected=null;}
         @JavascriptInterface public void connect(String host,int port,String user,String password,boolean useKey,int cols,int rows){
-            byte[] key=selected;
-            selected=null;
+            Uri document=useKey?selected:null;
             background.execute(()->{
                 Remote r=null;
+                byte[] key=null;
                 try{
-                    if(useKey && key==null)throw new IOException("Select a private key");
+                    if(useKey){
+                        if(document==null){finishSession(null,"Select a private key first.");return;}
+                        try{
+                            key=read(getContentResolver().openInputStream(document),65536);
+                        }catch(Exception e){
+                            finishSession(null,"Cannot read private key. Select it again (64 KiB max).");
+                            return;
+                        }
+                    }
                     String address="["+host.toLowerCase(Locale.ROOT)+"]:"+port;
                     r=new Remote(host,port,user,password,useKey?key:null,fp->verify(address,fp));
+                    if(key!=null)Arrays.fill(key,(byte)0);
                     synchronized(MainActivity.this){
                         if(active!=null || destroyed){r.close();return;}
                         active=r;
                         target=user+"@"+address;
                     }
                     InputStream out=r.connect(cols,rows);
+                    selected=null;
                     emit(r,"open",target);
                     byte[] buf=new byte[8192];
                     int n;
@@ -152,7 +249,7 @@ public final class MainActivity extends Activity {
                         emit(r,"output",Base64.getEncoder().encodeToString(Arrays.copyOf(buf,n)));
                     finishSession(r,"Disconnected");
                 }catch(Exception | LinkageError e){
-                    finishSession(r,"SSH failed. Check address, credentials and host fingerprint. "+e.getClass().getSimpleName());
+                    finishSession(r,connectionError(e,useKey));
                 }finally{
                     if(key!=null)Arrays.fill(key,(byte)0);
                     if(r!=null)r.close();

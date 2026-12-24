@@ -68,10 +68,21 @@ jobs:
           for i in {1..10}; do
             sleep 3
             adb shell uiautomator dump /sdcard/window.xml || continue
-            if adb exec-out cat /sdcard/window.xml | grep 'Connect to a host' >/dev/null; then exit 0; fi
+            if adb exec-out cat /sdcard/window.xml | grep 'New session' >/dev/null; then exit 0; fi
           done
           adb logcat -d -s AndroidRuntime chromium
           echo "::error::$(adb logcat -d -s AndroidRuntime:E | head -8 | tr '\n' ' ')"
           exit 1
+      - name: Test saved session and terminal keyboard
+        timeout-minutes: 4
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ssh-test"
+          source "$RUNNER_TEMP/ssh-test/bin/activate"
+          pip install -q paramiko==3.5.1
+          python android/tests/keyboard.py 2>test-error || {
+            cat test-error
+            echo "::error::$(tail -4 test-error | tr '\n' ' ' | head -c 800)"
+            exit 1
+          }
       - if: always()
         run: adb emu kill || true

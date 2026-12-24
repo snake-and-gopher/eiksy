@@ -35,3 +35,19 @@ details{margin-bottom:14px}
 #answer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
 #notice{color:#ffd596;margin-top:0}
 @media(max-height:480px){header{min-height:0;padding:2px 10px}header button,nav button,#keys button{min-height:32px}nav,#keys{padding:2px 6px}}
+#keyPath{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 14px;color:#8ee1cd}
+html,body{overflow:hidden}
+header,nav,#keys{flex-shrink:0}
+#login,#sessions,#files,#ai{min-height:0;overscroll-behavior:contain}
+#back{margin-bottom:14px}
+#save,#delete{margin:0 4px 12px 0}
+#delete{color:#ffac9e}
+.profile{display:block;width:100%;text-align:left;margin:0 0 10px;padding:15px;overflow-wrap:anywhere}
+.profile small{margin-top:5px}
+#zoom{display:flex;align-items:center;gap:4px}
+#zoom button{padding:5px;min-width:34px}
+#size{color:#a9bed0;font-size:12px}
+#screen{position:relative;min-width:0}
+#screen>.xterm{position:absolute;inset:4px}
+#keys button,#zoom button{touch-action:manipulation}
+@media(max-width:360px){nav{gap:3px;padding-inline:4px}nav button{font-size:12px}#size{display:none}}

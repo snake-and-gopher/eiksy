@@ -60,6 +60,9 @@ jobs:
       - name: Install the signed APK
         run: |
           adb shell input keyevent 82
+          adb shell settings put system screen_off_timeout 1800000
+          adb shell settings put global hide_error_dialogs 1
+          adb shell wm dismiss-keyguard
           adb install android/build/eiksy-android-preview.apk
       - name: Check Android launcher and WebView
         timeout-minutes: 2
@@ -71,6 +74,7 @@ jobs:
             adb shell uiautomator dump /sdcard/window.xml || continue
             if adb exec-out cat /sdcard/window.xml | grep 'New session' >/dev/null; then exit 0; fi
           done
+          echo "::error::$(adb shell dumpsys window | grep mCurrentFocus | head -1) $(adb shell cat /sdcard/window.xml | grep -oE 'text="[^"]+"' | head -10 | tr "\n" " ")"
           adb logcat -d -s AndroidRuntime chromium
           echo "::error::$(adb logcat -d -s AndroidRuntime:E | head -8 | tr '\n' ' ')"
           exit 1

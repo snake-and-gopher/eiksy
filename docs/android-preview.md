@@ -4,15 +4,15 @@ This branch contains a separate experimental client for Android 9 (API 28) and n
 
 ## Install
 
-Open the **Android preview** run in GitHub Actions, download the **eiksy-android-preview** artifact, extract the ZIP and install the APK on a test device. You can also use `adb install eiksy-android-preview.apk`. The package ID is `com.snakeandgopher.eiksy.preview`. Each fresh CI run generates a temporary signing key. Android requires uninstalling a differently signed preview first, which removes the stored host fingerprints. Use a disposable test account.
+Open the **Android preview** run in GitHub Actions, download the **eiksy-android-preview** artifact, extract the ZIP and install the APK on a test device. You can also use `adb install eiksy-android-preview.apk`. The package ID is `com.snakeandgopher.eiksy.preview`. Each fresh CI run generates a temporary signing key. Android requires uninstalling a differently signed preview first, which removes saved profiles, preferences and stored host fingerprints. Use a disposable test account.
 
 ## Try it
 
-1. Enter a reachable SSH host, port and username. Select password or choose a private key using the Android document picker (64 KiB maximum). Enter a passphrase for an encrypted key. Check the displayed SHA-256 host fingerprint against a trusted source. A changed key is rejected. To forget pins, clear the preview's application data only after verifying the change.
-2. Run `ls -lh` in Terminal. Tap Ctrl then C to interrupt a process. The extra key row also offers Esc, Tab and arrows.
+1. Choose **New session** on the Sessions screen or tap a saved profile. Enter a reachable SSH host, port and username. Use **Save session** to store the connection details and authentication method locally. Reopen the profile to connect. Select password or choose a private key using the Android document picker (64 KiB maximum). Check the displayed file name and path (or provider URI). Enter a passphrase for an encrypted key. If login fails, correct the username or passphrase and retry without reselecting the file. Check the displayed SHA-256 host fingerprint against a trusted source. A changed key is rejected. To forget pins, clear the preview's application data only after verifying the change.
+2. Run `ls -lh` in Terminal. Tap Ctrl then C to interrupt a process. The extra key row also offers Esc, Tab and arrows. Tap the terminal to open the keyboard. Use the font controls to adjust text from 8 to 22 px (default 11). The app remembers this setting.
 3. Open SFTP to browse folders over the same SSH connection. This preview lists up to 1,000 entries per directory and does not transfer files.
 4. In AI, enter an HTTPS OpenAI-compatible API base (including the version path), model and optional token. Use a model with function calling. Ask for a memory check and inspect the proposed command before approving it. The provider receives the question and tool schema. Output stays local. The only available commands are `uptime`, `free -h`, `df -h`, `uname -srm`, `ip addr show` and `ls -la`.
-5. Close disconnects the session. Reselect keys and reenter credentials for each connection. The app saves accepted server fingerprints in private preferences. It has no saved profiles, persistent vault, automatic approvals, background service, port forwarding, jump hosts or Kerberos.
+5. Close disconnects the session. Reselect keys and reenter credentials for each connection. The app saves accepted server fingerprints in private preferences. It has no persistent vault, automatic approvals, background service, port forwarding, jump hosts or Kerberos.
 
 ## Build on Linux
 

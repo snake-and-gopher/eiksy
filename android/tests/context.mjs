@@ -5,23 +5,31 @@ import vm from 'node:vm';
 const store=new Map(),calls=[];
 let endpoint='https://example.org/v1';
 function boot(profile){
-  const fields={};
+  const fields={},toasts=[];
   const create=()=>({children:[],classList:{toggle(){},remove(){},add(){}},
     addEventListener(){},replaceChildren(){this.children=[]},remove(){},
     append(...items){this.children.push(...items)},insertBefore(){},querySelector(){return null}});
   const get=id=>fields[id]??=create();
   const Eiksy={
      utilities:()=>'{}',fontSize:()=>11,profiles:()=>'[]',sessions:()=>'[]',trustNew:()=>false,
+    toast:value=>toasts.push(value),saveAI:()=>true,notificationsNeeded:()=>false,permissions:()=>'{}',
     forgetKey(){},profileSecret:()=>'',chat:id=>store.get(id)||'[]',
     saveChat(id,value){store.set(id,value);return true},
     aiSettings:()=>JSON.stringify({base:endpoint,model:'test'}),
     ask(...args){calls.push(args)},safeDiagnostic:cmd=>cmd==='uptime',
     localRequest:cmd=>cmd==='uptime'||cmd.startsWith('/run ')
   };
-  const ctx=vm.createContext({Eiksy,document:{getElementById:get,createElement:create,querySelectorAll:()=>[]},
+  const ctx=vm.createContext({URL,Eiksy,document:{getElementById:get,createElement:create,querySelectorAll:()=>[]},
     window:{addEventListener(){}},requestAnimationFrame(){},cancelAnimationFrame(){}});
   for(const file of ['chatContext.js','mobile.js'])
     vm.runInContext(fs.readFileSync(new URL('../assets/'+file,import.meta.url),'utf8'),ctx);
+  get('settingsTab').onclick();
+  get('saveAI').onclick();
+  assert.deepEqual(toasts,['AI settings saved.']);
+  assert.equal(get('settings').hidden,false);
+  assert.equal(get('sessions').hidden,true);
+  get('homeTab').onclick();
+  assert(!get('sessionNotice').textContent.includes('AI settings'));
   ctx.edit({id:profile,name:'test',host:'server',port:22,user:'test'},true);
   ctx.restoreChat();
   return {

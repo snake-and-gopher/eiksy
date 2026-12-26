@@ -118,7 +118,8 @@ $('delete').onclick=()=>{
     return;
   }
   Eiksy.deleteProfile(profileId);
-  showSessions('Session deleted.');
+  showSessions();
+  Eiksy.toast('Session deleted.');
 };
 function zoom(delta){
   font=Math.min(22,Math.max(8,font+delta));
@@ -205,7 +206,10 @@ function submit(save){
       return;
     }
     const savedId=Eiksy.saveProfile(profileId,$('name').value.trim()||host,host,port,user,$('auth').selectedIndex===1,$('remember').checked?$('secret').value:'',$('rememberKey').checked,!!savedKey);
-    if(savedId)showSessions('Session saved.');
+    if(savedId){
+      showSessions();
+      Eiksy.toast('Session saved.');
+    }
     else $('notice').textContent='Could not save session.';
     return;
   }
@@ -387,8 +391,7 @@ $('saveAI').onclick=()=>{
     return;
   }
   $('aiNote').textContent='';
-  mainTab(false);
-  $('sessionNotice').textContent='AI settings saved.';
+  Eiksy.toast('AI settings saved.');
 };
 let historyItems=[],turnScope='';
 function remember(kind,value){

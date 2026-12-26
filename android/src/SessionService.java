@@ -369,6 +369,12 @@ public final class SessionService extends Service {
                 return Secrets.open(scope(p),p.optString("secret"));
             }catch(Exception e){return null;}
         }
+        @JavascriptInterface public void toast(String message){
+            runOnUiThread(()->{
+                if(!destroyed&&screen!=null&&current==Workspace.this)
+                    android.widget.Toast.makeText(screen,message,android.widget.Toast.LENGTH_SHORT).show();
+            });
+        }
         @JavascriptInterface public boolean saveAI(String base,String model,String token){
             try{
                 JSONObject settings=new JSONObject().put("base",base).put("model",model)

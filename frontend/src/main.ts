@@ -1,4 +1,5 @@
-import {terminalSnapshot} from './terminalSnapshot.js';
+import './terminalPicker.css';
+import {pickTerminal} from './terminalSnapshot.js';
 import { continueDiagnostics } from './diagnostics';
 import { parentDirectory, join, fileSize, sortedEntries, FolderTree, type Entry } from './sftpPath';
 import { Terminal } from '@xterm/xterm';
@@ -478,7 +479,7 @@ function makeAgentPanel(session:string|null) {
   const preview=document.createElement('section');
   preview.hidden=true;
   const excerpt=document.createElement('textarea');
-  excerpt.maxLength=8000;
+  excerpt.maxLength=64000;
   excerpt.spellcheck=false;
   excerpt.setAttribute('aria-label','Terminal excerpt');
   const note=document.createElement('small');
@@ -487,11 +488,12 @@ function makeAgentPanel(session:string|null) {
   const attach=button('Attach terminal text',()=>{
     const tab=Array.from(groups.values()).find(g=>g.anchor===session)?.channels.shell;
     if(!tab?.terminal||tab.closed)throw Error('Open the SSH terminal first.');
-    const snapshot=terminalSnapshot(tab.terminal);
-    note.textContent=(snapshot.selected?'Selection':'Visible terminal')+(snapshot.truncated?' · last 8000 characters':'')+' · Review for secrets. Sent once for analysis only.';
-    excerpt.value=snapshot.text;
-    preview.hidden=false;
-    send.textContent='Send with excerpt';
+    pickTerminal(tab.terminal,({text,label})=>{
+      note.textContent=label+' · Review for secrets. Sent once for analysis only.';
+      excerpt.value=text;
+      preview.hidden=false;
+      send.textContent='Send with excerpt';
+    });
   });
   let busy=false, stopped=false;
   const stop=button('Stop after current step',()=>{stopped=true;stop.disabled=true;});

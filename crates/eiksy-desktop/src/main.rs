@@ -489,6 +489,7 @@ async fn ai_ask(
     text: String,
     diagnostic: Option<String>,
     reviewed: Option<bool>,
+    terminal: Option<String>,
 ) -> Result<eiksy_core::agent::AgentResponse> {
     work(&state, move |d| {
         if let Some(id) = session {
@@ -497,6 +498,9 @@ async fn ai_ask(
                 profile_id: profile_id.clone(),
             };
             let agent = d.agents.entry(id).or_default();
+            if let Some(excerpt) = terminal {
+                return agent.analyze_terminal(&mut d.app, target, text, excerpt);
+            }
             match diagnostic {
                 Some(key) => {
                     agent.continue_diagnostic(&mut d.app, target, &key, reviewed.unwrap_or(false))

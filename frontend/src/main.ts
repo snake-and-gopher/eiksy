@@ -1,3 +1,5 @@
+import './terminalPicker.css';
+import {pickTerminal} from './terminalSnapshot.js';
 import { continueDiagnostics } from './diagnostics';
 import { parentDirectory, join, fileSize, sortedEntries, FolderTree, type Entry } from './sftpPath';
 import { Terminal } from '@xterm/xterm';
@@ -474,21 +476,44 @@ function makeAgentPanel(session:string|null) {
   const transcript=document.createElement('div');transcript.className='transcript';
   const request=document.createElement('textarea');request.placeholder=session?'Ask Eiksy or /run uptime':'Describe what you need…';
   const approvals=document.createElement('div');approvals.className='approvals';
+  const preview=document.createElement('section');
+  preview.hidden=true;
+  const excerpt=document.createElement('textarea');
+  excerpt.maxLength=64000;
+  excerpt.spellcheck=false;
+  excerpt.setAttribute('aria-label','Terminal excerpt');
+  const note=document.createElement('small');
+  const discard=()=>{preview.hidden=true;excerpt.value='';send.textContent='Send';};
+  preview.append(note,excerpt,button('Remove',discard));
+  const attach=button('Attach terminal text',()=>{
+    const tab=Array.from(groups.values()).find(g=>g.anchor===session)?.channels.shell;
+    if(!tab?.terminal||tab.closed)throw Error('Open the SSH terminal first.');
+    pickTerminal(tab.terminal,({text,label})=>{
+      note.textContent=label+' · Review for secrets. Sent once for analysis only.';
+      excerpt.value=text;
+      preview.hidden=false;
+      send.textContent='Send with excerpt';
+    });
+  });
   let busy=false, stopped=false;
   const stop=button('Stop after current step',()=>{stopped=true;stop.disabled=true;});
   stop.hidden=true;
   const send=button('Send',async()=>{
     if(!request.value.trim())return;
     await run(async()=>{
-      const result=await invoke<AgentResult>('ai_ask',{session,text:request.value,diagnostic:null});
+      const terminal=preview.hidden?null:excerpt.value;
+      if(terminal!==null&&!terminal.trim())throw Error('Remove the empty excerpt or attach terminal text.');
+      const result=await invoke<AgentResult>('ai_ask',{session,text:request.value,diagnostic:null,terminal});
+      discard();
       request.value='';
       return result;
     });
   });
-  const reset=button('New chat',async()=>{await invoke('ai_reset',{session});render(await invoke<AgentResult>('ai_snapshot',{session}));});
+  const reset=button('New chat',async()=>{discard();await invoke('ai_reset',{session});render(await invoke<AgentResult>('ai_snapshot',{session}));});
   async function run(start:()=>Promise<AgentResult>){
     if(busy)return;
     busy=send.disabled=reset.disabled=request.disabled=true;
+    attach.disabled=preview.inert=true;
     stop.hidden=!session;
     stop.disabled=stopped=false;
     try{
@@ -503,9 +528,10 @@ function makeAgentPanel(session:string|null) {
           return answer;
         },result.limits.steps);
     }finally{
+      attach.disabled=preview.inert=false;
       stop.hidden=true;
       busy=reset.disabled=request.disabled=false;
-      send.textContent='Send';
+      send.textContent=preview.hidden?'Send':'Send with excerpt';
       send.disabled=!!approvals.querySelector('.pending');
     }
   }
@@ -535,7 +561,7 @@ function makeAgentPanel(session:string|null) {
     transcript.scrollTop=transcript.scrollHeight;
   }
   panel.addEventListener('refresh-agent',()=>void invoke<AgentResult>('ai_snapshot',{session}).then(render).catch(report));
-  panel.append(header,reset,transcript,approvals,request);panel.append(send,stop);void invoke<AgentResult>('ai_snapshot',{session}).then(render).catch(report);return panel;
+  panel.append(header,reset,transcript,approvals);if(session)panel.append(attach,preview);panel.append(request);panel.append(send,stop);void invoke<AgentResult>('ai_snapshot',{session}).then(render).catch(report);return panel;
 }
 function clearAgents(){
   chatPanel?.remove();chatPanel=null;

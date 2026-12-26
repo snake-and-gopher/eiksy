@@ -1,0 +1,17 @@
+dialog.terminal-picker{background:#13212d;color:#e4eef7;border:1px solid #384958;border-radius:14px;width:min(600px,95vw);max-height:88vh;padding:16px;overflow:auto}
+dialog.terminal-picker[open]{display:flex;flex-direction:column;gap:10px}
+.terminal-picker::backdrop{background:#080d13b8}
+.terminal-picker h2{margin:0;font-size:19px}
+.terminal-picker small{display:block;color:#a9bed0;overflow-wrap:anywhere;line-height:1.4}
+.terminal-picker [role=alert]{color:#ffc892}
+.terminal-picker [role=alert]:empty{display:none}
+.terminal-options{min-height:0;overflow:auto;overscroll-behavior:contain}
+.terminal-options label{display:flex;flex-direction:row;gap:12px;align-items:center;border-bottom:1px solid #304050;padding:10px 6px;margin:0;cursor:pointer}
+.terminal-options label:has(input:checked){background:#15413d}
+.terminal-options input{margin:0;width:20px;height:20px;min-height:20px;flex:none;accent-color:#72d9c2}
+.terminal-options div{min-width:0}
+.terminal-options code{white-space:pre-wrap;overflow-wrap:anywhere;color:#e4eef7;font:14px/1.4 monospace}
+.terminal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.terminal-actions button{margin:0;min-height:40px;padding:7px 10px}
+.terminal-actions button:last-child{color:#09231f;background:#72d9c2}
+.terminal-actions button[hidden]{display:none}

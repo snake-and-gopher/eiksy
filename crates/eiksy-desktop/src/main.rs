@@ -20,6 +20,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, State};
+mod database;
 mod download;
 mod forwarding;
 use zeroize::Zeroizing;
@@ -607,6 +608,8 @@ fn main() {
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(desktop)))
         .invoke_handler(tauri::generate_handler![
+            database::execute_database,
+            database::ask_database,
             overview,
             vault_unlock,
             vault_lock,

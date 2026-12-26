@@ -1,3 +1,4 @@
+import { openDatabase } from './database';
 import { continueDiagnostics } from './diagnostics';
 import { parentDirectory, join, fileSize, sortedEntries, FolderTree, type Entry } from './sftpPath';
 import { Terminal } from '@xterm/xterm';
@@ -21,7 +22,7 @@ const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
 <aside>
   <div class="brand">Eiksy<span>SSH &amp; AI</span></div>
-  <nav><button id="sessions">Sessions</button><button id="chat">AI</button></nav>
+  <nav><button id="sessions">Sessions</button><button id="chat">AI</button><button id="db" title="Databases">DB</button></nav>
   <div id="directory">
     <div class="sidebar-head"><span>SSH profiles</span>
       <button id="forward" title="Port forwarding" aria-label="Port forwarding">⚙</button>
@@ -42,6 +43,7 @@ app.innerHTML = `
   <div id="status" role="status"></div>
 </main><dialog id="modal"></dialog>`;
 const el = <T extends HTMLElement=HTMLElement>(id:string) => document.getElementById(id) as T;
+el('db').onclick=()=>openDatabase(invoke);
 const button = (text:string,action:()=>void|Promise<void>) => {
   const b=document.createElement('button');b.textContent=text;b.onclick=()=>{void Promise.resolve().then(action).catch(report);};return b;
 };

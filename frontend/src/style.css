@@ -52,3 +52,26 @@ button.file-row{height:41px;border-bottom:1px solid #202c38}
 .dir-name::before{background:#66d3bd;width:16px;height:13px;clip-path:polygon(0 0,40% 0,55% 20%,100% 20%,100% 100%,0 100%);border-radius:2px}
 .file-name::before{width:10px;height:13px;border:1px solid #96b5d0;border-radius:2px;margin-inline:2px 13px}
 .file-summary{padding:10px 15px;color:#93adbf;font-size:12px}
+
+dialog.database{width:96vw;max-height:95vh}
+.db-line{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.db-line h2{margin:0 auto 0 0}
+.db-line label{flex-direction:row}
+.db-line select{width:auto}
+.db-line input:not([type=checkbox]){flex:1;min-width:0}
+.db-layout{display:grid;grid-template-columns:minmax(150px,22%) minmax(0,1fr);gap:16px;margin-top:16px}
+.database #tree{overflow:auto;max-height:65vh;border-right:1px solid #394958;padding-right:10px;overflow-wrap:anywhere}
+.database summary{cursor:pointer;color:#80ddc3;padding:6px}
+.database details button{display:block;width:100%;text-align:left;margin:4px 0;overflow-wrap:anywhere}
+.database details div{padding-left:10px;color:#adbed0}
+.database textarea{width:100%;font-family:monospace;resize:vertical}
+.database #results,.database pre{overflow:auto;max-height:30vh;margin-bottom:14px}
+.database table{border-collapse:collapse;font:13px monospace}
+.database td{border:1px solid #394958;padding:6px;white-space:pre;vertical-align:top}
+.database thead{position:sticky;top:0;background:#11171f;color:#80ddc3}
+.database small,.database span,.db-null{color:#adbed0}
+.database [role=status]{color:#ffcc99;overflow-wrap:anywhere}
+.database pre{white-space:pre-wrap;overflow-wrap:anywhere}
+dialog.db-review{width:min(720px,90vw)}
+.db-review pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:54vh;overflow:auto}
+.db-review form{text-align:right}

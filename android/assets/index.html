@@ -15,11 +15,23 @@
   <h1>Sessions</h1>
     <details id="settings"><summary>⚙ Settings</summary>
     <div id="zoom"><span>Terminal font (px)</span><button id="smaller" aria-label="Smaller terminal font">A−</button><output id="size"></output><button id="larger" aria-label="Larger terminal font">A+</button></div>
+    <label class="check"><input id="trustNew" type="checkbox">Automatically trust new SSH host keys</label>
+    <small>First connections will skip fingerprint verification. Changed keys are always rejected.</small>
     <h2>AI settings</h2>
+    <details id="permissions"><summary>Agent permissions</summary>
+      <label class="check"><input type="checkbox" id="auto">Automatically run safe diagnostics</label>
+      <label class="check"><input type="checkbox" id="share">Send filtered diagnostics to AI for follow-up steps</label>
+      <small>Filtering cannot remove every secret. Logs and custom command output stay local.</small>
+      <label>Auto-run utilities (blank for all safe presets)<input id="allow" placeholder="df, free, uptime" autocapitalize="off"></label>
+      <label>Blocked utilities<input id="deny" placeholder="reboot, shutdown" autocapitalize="off"></label>
+      <div class="pair"><label>Max steps<input type="number" min="1" max="12" id="steps"></label>
+      <label>Timeout (s)<input type="number" min="3" max="120" id="timeout"></label></div>
+      <small>Other commands always need approval. Changes save automatically.</small>
+    </details>
       <label>OpenAI-compatible HTTPS base URL<input type="url" id="endpoint" placeholder="https://example.org/v1" autocomplete="off"></label>
       <label>Model<input id="model" autocapitalize="off"></label>
       <label>API token (optional)<input type="password" id="token" autocomplete="off"></label>
-      <small>Only the current question goes to the provider. Commands require approval and output stays on this device.</small>
+      <small>The provider receives your question and any enabled diagnostic feedback.</small>
       <button id="saveAI" class="primary">Save AI settings</button>
       <small id="aiNote" role="status"></small>
     </details>
@@ -75,8 +87,8 @@
   </div>
   <div id="ai" hidden>
     <div id="chat" role="log" aria-label="Eiksy chat"></div>
-    <div class="bar"><textarea rows="2" id="question" aria-label="Message" placeholder="Ask Eiksy…"></textarea>
-    <button id="ask">Send</button></div>
+    <div class="bar"><textarea rows="2" id="question" aria-label="Message" placeholder="Ask Eiksy or /run uptime"></textarea>
+    <button id="ask">Send</button><button id="stop" hidden>Stop</button></div>
   </div>
 </section>
 <script src="xterm.js"></script><script src="addon-fit.js"></script><script src="mobile.js"></script>

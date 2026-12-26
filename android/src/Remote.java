@@ -93,29 +93,45 @@ final class Remote implements Closeable {
         }
         return files;
     }
-    static final List<String> CHECKS=Collections.unmodifiableList(Arrays.asList(
-        "uptime","free -h","df -h","uname -srm","ip addr show","ls -la"));
-    String runCheck(String cmd) throws Exception {
-        if(!CHECKS.contains(cmd))throw new IOException("Unsupported diagnostic");
+    static final class Job {
+        volatile boolean cancelled;
+        volatile ChannelExec channel;
+        volatile javax.net.ssl.HttpsURLConnection http;
+        void cancel(){
+            cancelled=true;
+            ChannelExec c=channel;
+            if(c!=null)c.disconnect();
+            javax.net.ssl.HttpsURLConnection h=http;
+            if(h!=null)h.disconnect();
+        }
+        void check() throws InterruptedException {
+            if(cancelled)throw new InterruptedException();
+        }
+    }
+    String execute(String cmd,int timeout,Job job) throws Exception {
+        job.check();
         ChannelExec exec=(ChannelExec)session.openChannel("exec");
+        job.channel=exec;
         try {
             exec.setCommand(cmd);
-            InputStream stream=exec.getInputStream();
-            exec.connect(10000);
             ByteArrayOutputStream data=new ByteArrayOutputStream();
-            long deadline=System.nanoTime()+15000000000L;
-            while(data.size()<16384){
-                if(System.nanoTime()>deadline)throw new IOException("Command timed out");
-                if(stream.available()>0){
-                    byte[] bytes=new byte[1024];
-                    int n=stream.read(bytes);
-                    if(n<0)break;
-                    data.write(bytes,0,n);
-                } else if(exec.isClosed())break;
-                else Thread.sleep(40);
+            OutputStream sink=new OutputStream(){
+                public void write(int b){if(data.size()<16384)data.write(b);}
+                public void write(byte[] buf,int off,int len){data.write(buf,off,Math.min(len,16384-data.size()));}
+            };
+            exec.setOutputStream(sink);
+            exec.setErrStream(sink);
+            job.check();
+            long deadline=System.nanoTime()+timeout*1000000000L;
+            exec.connect(Math.min(10000,timeout*1000));
+            while(!exec.isClosed()&&data.size()<16384){
+                job.check();
+                if(System.nanoTime()>deadline)return data.toString("UTF-8")+"\n[timeout]";
+                Thread.sleep(40);
             }
+            job.check();
             return data.toString("UTF-8")+(data.size()>=16384?"\n[truncated]":"\nExit "+exec.getExitStatus());
-        } finally {exec.disconnect();}
+        }finally{exec.disconnect();job.channel=null;}
     }
     public void close(){closed=true;session.disconnect();}
 }

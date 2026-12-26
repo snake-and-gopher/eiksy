@@ -23,6 +23,18 @@ class Fixture(paramiko.ServerInterface):
     def check_channel_pty_request(self, *args):
         return True
 
+    def check_channel_exec_request(self, channel, command):
+        if command != b"uptime":
+            return False
+        def answer():
+            time.sleep(.2)
+            channel.sendall(b"fixture uptime OK")
+            channel.send_stderr(b" stderr OK")
+            channel.send_exit_status(0)
+            channel.close()
+        threading.Thread(target=answer, daemon=True).start()
+        return True
+
     def check_channel_shell_request(self, channel):
         return True
 
@@ -117,7 +129,6 @@ shell("am","force-stop",package)
 shell("am","start","-W","-n",package+"/.MainActivity")
 find("tester@127.0.0.1:2222")
 tap(next(n for n in screen() if n.get("text","").lower()=="connect"))
-tap(find("Continue"))
 shell("settings","put","secure","show_ime_with_hard_keyboard",1)
 time.sleep(1)
 before = bounds(find("Ctrl"))[3]
@@ -140,3 +151,16 @@ top = int(frames[0])
 assert 0 < top < before-100 and sizes, f"Keyboard or PTY did not resize: {before}, {top}, {sizes}, {ime}"
 shell("input","tap",(x1+x2)//2,top-(y2-y1)//2)
 assert tab_received.wait(5), f"Tab not received above IME: {top}, {before}, {after}, {sizes}, {x1}, {x2}"
+
+shell("input","keyevent","BACK")
+time.sleep(1)
+tap(next(n for n in screen() if n.get("text","")=="AI"))
+tap(next(n for n in screen() if n.get("class")=="android.widget.EditText"))
+shell("input","text","uptime")
+time.sleep(1)
+if "mInputShown=true" in shell("dumpsys","input_method"):
+    shell("input","keyevent","BACK")
+    time.sleep(1)
+tap(find("Send"))
+find("fixture uptime OK")
+find("stderr OK")

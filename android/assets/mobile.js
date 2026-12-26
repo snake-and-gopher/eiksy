@@ -29,6 +29,7 @@ function edit(p={},connecting=false){
   $('details').hidden=$('save').hidden=$('saveHint').hidden=connecting;
   $('title').textContent=connecting?p.user+'@'+p.host+':'+p.port:(p.id?'Edit session':'New session');
   $('submit').textContent=connecting?'Continue':'Check Connection';
+  $('login').classList.remove('automatic');
   $('settings').open=false;
   profileId=p.id||'';
   $('sessions').hidden=true;
@@ -51,7 +52,11 @@ function edit(p={},connecting=false){
   const saved=profileId?Eiksy.profileSecret(profileId):'';
   $('secret').value=saved||'';
   $('remember').checked=!!saved;
-  $('notice').textContent=saved===null?'Cannot unlock saved credentials. Enter them again.':'';
+  if(connecting && (p.useKey?savedKey:saved)){
+    $('login').classList.add('automatic');
+    submit(false);
+  }
+  if(!connecting||!$('submit').disabled)$('notice').textContent=saved===null?'Cannot unlock saved credentials. Enter them again.':'';
 }
 function goBack(){
   if(!$('login').hidden){
@@ -271,6 +276,19 @@ $('saveFile').onclick=()=>{
   fileStatus('Saving…',true);
   Eiksy.saveFile($('editor').value);
 };
+$('trustNew').checked=Eiksy.trustNew();
+$('trustNew').onchange=()=>Eiksy.trustNewHosts($('trustNew').checked);
+const policy={auto:true,share:false,allow:'',deny:'',steps:5,timeout:20,...JSON.parse(Eiksy.permissions())};
+for(const key of Object.keys(policy)){
+  const field=$(key);
+  if(field.type==='checkbox')field.checked=policy[key];
+  else field.value=policy[key];
+  field.onchange=()=>{
+    if(field.type==='number')field.value=Math.max(+field.min,Math.min(+field.max,Math.round(+field.value)));
+    policy[key]=field.type==='checkbox'?field.checked:field.type==='number'?Number(field.value):field.value.trim();
+    Eiksy.setPermissions(JSON.stringify(policy));
+  };
+}
 function loadAI(){
   const settings=JSON.parse(Eiksy.aiSettings());
   $('endpoint').value=settings.base||'';
@@ -318,15 +336,27 @@ $('ask').onclick=()=>{
   const question=$('question').value.trim();
   if(!question)return;
   const {base,model,token}=JSON.parse(Eiksy.aiSettings());
-  if(!base||!model){
-    message('agent','Configure AI settings on the Sessions screen first.');
-    return;
-  }
   message('user',question);
   $('question').value='';
   $('ask').disabled=true;
-  pending=message('agent','Waiting for provider…');
-  Eiksy.ask(base,model,token,question);
+  $('ask').hidden=true;
+  $('stop').hidden=false;
+  pending=message('agent','Working…');
+  Eiksy.ask(base||'',model||'',token||'',question);
+};
+$('stop').onclick=()=>Eiksy.stopAgent();
+function recordCommand(value){
+  const [cmd,output,ms]=JSON.parse(value);
+  const entry=document.createElement('details');
+  entry.className='message command';
+  entry.open=true;
+  const title=document.createElement('summary');
+  title.textContent='$ '+cmd+' · '+ms+' ms';
+  const body=document.createElement('pre');
+  body.textContent=output;
+  entry.append(title,body);
+  $('chat').insertBefore(entry,pending);
+  $('chat').scrollTop=$('chat').scrollHeight;
 };
 function receive(event,value){
   switch(event){
@@ -364,6 +394,9 @@ function receive(event,value){
       $('question').value='';
       $('chat').replaceChildren();
       pending=null;
+      $('login').classList.remove('automatic');
+      $('stop').hidden=true;
+      $('ask').hidden=false;
       busy(false);
       $('ask').disabled=$('login').hidden=false;
       $('session').hidden=$('disconnect').hidden=true;
@@ -391,11 +424,13 @@ function receive(event,value){
     case 'fileStatus': fileStatus(value);break;
     case 'files': files(JSON.parse(value));break;
     case 'fileError': $('count').textContent=value;break;
-    case 'command':
+    case 'command': recordCommand(value);break;
     case 'answer':
       pending?.remove();
       pending=null;
-      message(event,value);
+      if(value)message(event,value);
+      $('stop').hidden=true;
+      $('ask').hidden=false;
       $('ask').disabled=false;
       break;
   }

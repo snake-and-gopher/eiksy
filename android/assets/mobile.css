@@ -73,3 +73,10 @@ header,nav,#keys{flex-shrink:0}
 #filename{overflow-wrap:anywhere;font-size:17px;margin:12px 0}
 #editor{font:14px/1.5 monospace;white-space:pre;overflow:auto;height:48vh;tab-size:4;resize:vertical}
 #fileStatus{margin-top:10px;color:#8ee1cd}
+#login.automatic>:not(#title):not(#notice){display:none}
+.check{display:flex;align-items:center;gap:12px;margin:12px 0}
+.check input{flex:none;width:20px;min-height:20px;margin:0;accent-color:#70dfc3}
+#permissions small{margin-bottom:12px}
+#permissions{border-bottom:1px solid #304050;padding-bottom:8px}
+.command summary{font-family:monospace;overflow-wrap:anywhere}
+#stop{color:#ffac9e}

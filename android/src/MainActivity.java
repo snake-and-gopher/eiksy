@@ -34,6 +34,14 @@ public final class MainActivity extends Activity implements ServiceConnection {
         service=null;
         recreate();
     }
+    @Override protected void onResume(){
+        super.onResume();
+        if(service!=null)service.refreshNotifications();
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code==SessionService.NOTIFICATION_REQUEST && service!=null)service.refreshNotifications();
+    }
     @Override protected void onDestroy(){
         if(service!=null)service.detach(this);
         unbindService(this);

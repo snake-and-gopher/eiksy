@@ -57,6 +57,15 @@ public final class SessionService extends Service {
         root=null;
         screen=null;
     }
+    static final int NOTIFICATION_REQUEST=12;
+    private static final String POST_NOTIFICATIONS="android.permission.POST_NOTIFICATIONS";
+    void refreshNotifications(){
+        if(current!=null)current.emit(null,"notificationsChanged","");
+    }
+    private boolean channelBlocked(){
+        NotificationChannel channel=getSystemService(NotificationManager.class).getNotificationChannel("ssh");
+        return channel!=null && channel.getImportance()==NotificationManager.IMPORTANCE_NONE;
+    }
     void back(){
         Workspace w=current;
         if(w==null)return;
@@ -306,10 +315,31 @@ public final class SessionService extends Service {
 
     public final class Bridge {
         @JavascriptInterface public boolean notificationsNeeded(){
-            return Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0;
+            return !getSystemService(NotificationManager.class).areNotificationsEnabled() || channelBlocked();
         }
         @JavascriptInterface public void notifications(){
-            runOnUiThread(()->{if(screen!=null&&notificationsNeeded())screen.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},12);});
+            runOnUiThread(()->{
+                if(screen==null || current!=Workspace.this)return;
+                if(!notificationsNeeded()){refreshNotifications();return;}
+                SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+                if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(POST_NOTIFICATIONS)!=0
+                        && (!prefs.getBoolean("notificationsAsked",false)
+                            || screen.shouldShowRequestPermissionRationale(POST_NOTIFICATIONS))){
+                    prefs.edit().putBoolean("notificationsAsked",true).apply();
+                    screen.requestPermissions(new String[]{POST_NOTIFICATIONS},NOTIFICATION_REQUEST);
+                    return;
+                }
+                boolean channelOnly=getSystemService(NotificationManager.class).areNotificationsEnabled() && channelBlocked();
+                Intent settings=new Intent(channelOnly?android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+                        :android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                settings.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());
+                if(channelOnly)settings.putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,"ssh");
+                try{screen.startActivity(settings);}
+                catch(ActivityNotFoundException e){
+                    screen.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:"+getPackageName())));
+                }
+            });
         }
         @JavascriptInterface public String sessions(){return tabs;}
         @JavascriptInterface public void switchSession(String next){

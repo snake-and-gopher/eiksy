@@ -32,8 +32,13 @@ function mainTab(settings){
   if(settings){
     loadAI();
     syncPermissions();
-    $('notifications').hidden=!Eiksy.notificationsNeeded();
+    syncNotifications();
   }else $('token').value='';
+}
+function syncNotifications(){
+  const button=$('notifications');
+  button.disabled=!Eiksy.notificationsNeeded();
+  button.textContent=button.disabled?'Session notifications enabled':'Enable session notifications';
 }
 $('notifications').onclick=()=>Eiksy.notifications();
 $('settingsTab').onclick=()=>mainTab(true);
@@ -474,9 +479,11 @@ function recordCommand(value){
 };
 function receive(event,value){
   switch(event){
+    case 'notificationsChanged': syncNotifications();break;
     case 'warning': warn(value);break;
     case 'resumeSpace':
     case 'tabs':
+      if(!$('settings').hidden)syncNotifications();
       showTabs(value);
       font=Eiksy.fontSize();
       zoom(0);

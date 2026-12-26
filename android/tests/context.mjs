@@ -24,6 +24,16 @@ function boot(profile){
   for(const file of ['chatContext.js','mobile.js'])
     vm.runInContext(fs.readFileSync(new URL('../assets/'+file,import.meta.url),'utf8'),ctx);
   get('settingsTab').onclick();
+  const notifications=get('notifications');
+  assert.equal(notifications.disabled,true);
+  assert.equal(notifications.textContent,'Session notifications enabled');
+  for(const needed of [true,true,false,true]){
+    Eiksy.notificationsNeeded=()=>needed;
+    ctx.receive('notificationsChanged','');
+    assert.equal(notifications.disabled,!needed);
+    assert(!notifications.hidden);
+    assert.equal(notifications.textContent,needed?'Enable session notifications':'Session notifications enabled');
+  }
   get('saveAI').onclick();
   assert.deepEqual(toasts,['AI settings saved.']);
   assert.equal(get('settings').hidden,false);

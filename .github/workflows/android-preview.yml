@@ -2,7 +2,7 @@ name: Android preview
 on:
   workflow_dispatch:
   push:
-    branches: [experiment/android-apk]
+    branches: [main, experiment/android-apk]
     paths: ['android/**', 'crates/eiksy-core/src/agent/*.tsv', 'crates/eiksy-core/src/agent/*.txt', 'frontend/src/terminalSnapshot.js', 'frontend/src/terminalPicker.css', 'frontend/package*.json', '.github/workflows/android-preview.yml']
 permissions:
   contents: read

@@ -1,6 +1,6 @@
 # Eiksy Android preview
 
-This branch contains a separate experimental client for Android 9 (API 28) and newer. It uses a native Java SSH transport (JSch) and the same xterm.js packages as the desktop frontend. The APK contains no ABI-specific native libraries. It does not yet use the Rust workspace or desktop vault.
+Eiksy includes an experimental client for Android 9 (API 28) and newer. It uses a native Java SSH transport (JSch) and the same xterm.js packages as the desktop frontend. The APK contains no ABI-specific native libraries. It shares the SSH agent policy and prompts with desktop and uses Android Keystore for credentials.
 
 ## Install
 

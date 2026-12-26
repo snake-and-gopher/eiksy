@@ -390,9 +390,9 @@ $('saveAI').onclick=()=>{
   mainTab(false);
   $('sessionNotice').textContent='AI settings saved.';
 };
-let historyItems=[];
+let historyItems=[],turnScope='';
 function remember(kind,value){
-  historyItems.push([kind,value]);
+  historyItems.push([kind,value,turnScope]);
   while(historyItems.length>100||JSON.stringify(historyItems).length>120000)historyItems.shift();
   if(!Eiksy.saveChat(profileId,JSON.stringify(historyItems)))warn('Unable to save chat history.');
   $('clearChat').hidden=false;
@@ -440,6 +440,12 @@ $('ask').onclick=()=>{
   const question=$('question').value.trim();
   if(!question)return;
   const {base,model,token}=JSON.parse(Eiksy.aiSettings());
+  const target=[profileId,$('host').value,$('port').value,$('user').value];
+  const localScope=JSON.stringify(target);
+  const request=repeatDiagnostic(historyItems,question,localScope,cmd=>Eiksy.safeDiagnostic(cmd));
+  const local=Eiksy.localRequest(request);
+  turnScope=local?localScope:base&&model?JSON.stringify([...target,base,model]):'';
+  const context=local?[]:chatContext(historyItems,turnScope);
   remember('user',question);
   message('user',question);
   $('question').value='';
@@ -447,7 +453,7 @@ $('ask').onclick=()=>{
   $('ask').hidden=true;
   $('stop').hidden=false;
   pending=message('agent','Working…');
-  Eiksy.ask(base||'',model||'',token||'',question);
+  Eiksy.ask(base||'',model||'',token||'',request,JSON.stringify(context));
 };
 $('stop').onclick=()=>Eiksy.stopAgent();
 function recordCommand(value){

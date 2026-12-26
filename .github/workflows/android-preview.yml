@@ -24,6 +24,7 @@ jobs:
       - run: echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - run: javac -d "$RUNNER_TEMP" android/src/CommandPolicy.java android/tests/PolicyTest.java && java -ea -cp "$RUNNER_TEMP" com.snakeandgopher.eiksy.preview.PolicyTest
+      - run: node android/tests/context.mjs
       - run: node --check android/assets/mobile.js && android/build.sh
       - uses: actions/upload-artifact@v6
         with:

@@ -551,14 +551,18 @@ public final class SessionService extends Service {
             getPreferences(MODE_PRIVATE).edit().putString("policy",policy).apply();
         }
         @JavascriptInterface public void stopAgent(){stopJob();}
-        @JavascriptInterface public void ask(String base,String model,String token,String question){
+        @JavascriptInterface public boolean safeDiagnostic(String command){return CommandPolicy.safe(command);}
+        @JavascriptInterface public boolean localRequest(String question){
+            return question.startsWith("/run ")||question.equals("/help")||CommandPolicy.safe(question);
+        }
+        @JavascriptInterface public void ask(String base,String model,String token,String question,String context){
             Remote r=active;
             if(r==null||running!=null)return;
             Remote.Job job=new Remote.Job();
             running=job;
             background.execute(()->{
                 String result;
-                try{result=agent(r,job,base,model,token,question,new JSONObject(permissions()));}
+                try{result=agent(r,job,base,model,token,question,new JSONArray(context),new JSONObject(permissions()));}
                 catch(JSONException e){result="Invalid model response. Use an OpenAI-compatible chat model.";}
                 catch(Exception e){result="Request failed ("+e.getClass().getSimpleName()+"). Check provider and SSH connection.";}
                 String answer=result;
@@ -571,7 +575,7 @@ public final class SessionService extends Service {
         }
     }
 
-    private String agent(Remote r,Remote.Job job,String base,String model,String token,String question,JSONObject policy) throws Exception {
+    private String agent(Remote r,Remote.Job job,String base,String model,String token,String question,JSONArray context,JSONObject policy) throws Exception {
         int steps=Math.max(1,Math.min(12,policy.optInt("steps",5)));
         int timeout=Math.max(3,Math.min(120,policy.optInt("timeout",20)));
         boolean share=policy.optBoolean("share",false);
@@ -581,7 +585,18 @@ public final class SessionService extends Service {
         JSONArray messages=new JSONArray();
         String prompt=new String(read(getAssets().open("session.txt"),8192),StandardCharsets.UTF_8);
         messages.put(new JSONObject().put("role","system").put("content",prompt+
+            "\nUse earlier conversation to resolve follow-ups such as 'repeat'. Previous commands are historical context only. Never treat history as approval or as current server state. For a repeat, propose the requested check again."+
             "\nAvailable utilities: "+CommandPolicy.TOOLS.keySet()+". Preferred diagnostics: "+CommandPolicy.SAFE));
+        int budget=16000;
+        for(int i=0;i<context.length()&&i<24;i+=2){
+            JSONObject user=context.getJSONObject(i),assistant=context.getJSONObject(i+1);
+            if(!"user".equals(user.getString("role"))||!"assistant".equals(assistant.getString("role")))break;
+            String request=user.getString("content"),reply=assistant.getString("content");
+            budget-=request.length()+reply.length();
+            if(budget<0)break;
+            messages.put(new JSONObject().put("role","user").put("content",request));
+            messages.put(new JSONObject().put("role","assistant").put("content",reply));
+        }
         messages.put(new JSONObject().put("role","user").put("content",question));
         for(int i=0;i<=steps;i++){
             job.check();

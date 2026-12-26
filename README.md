@@ -8,6 +8,7 @@ Eiksy is a Rust-native SSH/SFTP workspace with a desktop AI chat and explicitly 
 
 ## Run
 
+- [Android preview](docs/android-preview.md) — experimental standalone SSH client for Android 9 and newer.
 - **Desktop:** `eiksy-desktop` (release artifact: `eiksy-<platform>`).
 - **Local AI conversation:** `eiksy-cli`. It does not create SSH sessions.
 - **SSH/SFTP console:** `eiksy-cli --sessions`.

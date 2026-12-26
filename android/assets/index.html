@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; base-uri 'none'; form-action 'none'">
+<title>Eiksy</title>
+<link rel="stylesheet" href="xterm.css">
+<link rel="stylesheet" href="mobile.css">
+<link rel="stylesheet" href="terminalPicker.css">
+</head>
+<body>
+<header><strong>Eiksy</strong><span id="address">Android preview</span><button id="disconnect" hidden>Close</button></header>
+<div id="live" hidden></div>
+<small id="warning" hidden></small>
+<main id="sessions">
+  <div class="eyebrow">SSH WORKSPACE</div>
+  <h1>Sessions</h1>
+  <button id="newSession" class="primary">+ New session</button>
+  <div id="profiles"></div>
+  <small id="sessionNotice" role="status"></small>
+</main>
+<main id="settings" hidden>
+  <h1>Settings</h1>
+  <h2>Terminal &amp; SSH</h2>
+    <div id="zoom"><span>Terminal font (px)</span><button id="smaller" aria-label="Smaller terminal font">A−</button><output id="size"></output><button id="larger" aria-label="Larger terminal font">A+</button></div>
+    <label class="check"><input id="trustNew" type="checkbox">Automatically trust new SSH host keys</label>
+    <small>First connections will skip fingerprint verification. Changed keys are always rejected.</small>
+    <h2>AI settings</h2>
+    <details id="permissions"><summary>Agent permissions</summary>
+      <label class="check"><input type="checkbox" id="auto">Automatically run safe diagnostics</label>
+      <label class="check"><input type="checkbox" id="share">Send filtered diagnostics to AI for follow-up steps</label>
+      <small>Filtering cannot remove every secret. Review logs and custom results before sharing them for this task.</small>
+      <div class="pair"><label>Max steps<input type="number" min="1" max="12" id="steps"></label>
+      <label>Timeout (s)<input type="number" min="3" max="120" id="timeout"></label></div>
+      <small>Only listed patterns can run automatically. Changes apply to all profiles on this device.</small>
+      <details><summary>Tool permissions</summary><div id="rules"></div></details>
+    </details>
+      <label>OpenAI-compatible HTTPS base URL<input type="url" id="endpoint" placeholder="https://example.org/v1" autocomplete="off"></label>
+      <label>Model<input id="model" autocapitalize="off"></label>
+      <label>API token (optional)<input type="password" id="token" autocomplete="off"></label>
+      <small>The provider receives your question, up to 12 recent exchanges for this host and any enabled diagnostic feedback. Clear chat to reset context.</small>
+      <button id="saveAI" class="primary">Save AI settings</button>
+      <small id="aiNote" role="status"></small>
+  <button id="notifications">Enable session notifications</button>
+</main>
+<nav id="bottom"><button id="homeTab" class="active">Sessions</button><button id="settingsTab">Settings</button></nav>
+<main id="login" hidden>
+  <button id="back">‹ Sessions</button>
+
+  <h1 id="title">New session</h1>
+  <div id="details">
+  <label>Session name (optional)<input id="name" maxlength="80" placeholder="Use hostname"></label>
+  <div class="pair"><label>Host<input id="host" placeholder="server.example.org" autocapitalize="off" spellcheck="false"></label>
+  <label>Port<input id="port" value="22" type="number" min="1" max="65535"></label></div>
+  <label>Username<input id="user" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label>Authentication<select id="auth"><option>Password</option><option>Private key</option></select></label>
+  </div>
+  <button id="choose" hidden>Select private key</button>
+  <small id="keyPath" role="status" hidden></small>
+  <label><span id="secretLabel">Password</span><input id="secret" type="password" autocomplete="off"></label>
+  <label id="keyRow" hidden><input type="checkbox" id="rememberKey"> Save encrypted private key</label>
+  <label id="rememberRow"><input type="checkbox" id="remember"> Remember password or passphrase</label>
+  <button id="submit" class="primary">Check Connection</button>
+  <p id="notice" role="status"></p>
+  <button id="save">Save Session</button>
+  <button id="delete" hidden>Delete</button>
+  <small id="saveHint">Saved passwords are encrypted on this device. Uncheck a saved credential and save again to remove it. Verify the host fingerprint on first use.</small>
+</main>
+<section id="session" hidden>
+  <nav><button id="terminalTab">Terminal</button><button id="filesTab">SFTP</button><button id="aiTab">AI</button>
+</nav>
+  <div id="terminal"><div id="screen"></div>
+    <div id="keys"><button id="ctrl">Ctrl</button><button>Esc</button><button>Tab</button><button>↑</button><button>↓</button><button>←</button><button>→</button></div>
+  </div>
+  <div id="files" hidden>
+    <div id="fileBrowser">
+    <div class="bar"><button id="up">↑ Up</button><code id="path">.</code><button id="refresh">Reload</button></div>
+    <small id="count"></small><div id="listing"></div></div>
+    <div id="filePane" hidden>
+      <button id="returnFiles">‹ Files</button>
+      <h2 id="filename"></h2>
+      <div id="fileActions">
+        <button id="openText" class="primary">Open in text editor</button>
+        <button id="download">Download</button>
+      </div>
+      <div id="editPane" hidden>
+        <textarea id="editor" aria-label="File contents" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+        <button class="primary" id="saveFile">Save changes</button>
+      </div>
+      <small id="fileStatus" role="status"></small>
+    </div>
+  </div>
+  <div id="ai" hidden>
+    <div class="bar"><button id="attach">Attach terminal text</button><button id="clearChat" hidden>Clear chat</button></div>
+    <div id="preview" hidden>
+      <small id="excerptNote"></small>
+      <textarea id="excerpt" maxlength="64000" aria-label="Terminal excerpt" spellcheck="false" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
+      <button id="removeExcerpt">Remove</button>
+    </div>
+    <div id="chat" role="log" aria-label="Eiksy chat"></div>
+    <div class="bar"><textarea rows="2" id="question" aria-label="Message" placeholder="Ask Eiksy or /run uptime"></textarea>
+    <button id="ask">Send</button><button id="stop" hidden>Stop</button></div>
+  </div>
+</section>
+<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="terminalSnapshot.js"></script><script src="chatContext.js"></script><script src="mobile.js"></script>
+</body></html>

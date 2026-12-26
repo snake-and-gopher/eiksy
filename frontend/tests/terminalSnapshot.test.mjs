@@ -23,3 +23,28 @@ test('large excerpts keep the latest text',()=>{
   assert.equal(snapshot.text.length,8000);
   assert(snapshot.text.endsWith('done'));
 });
+
+import {terminalCommands,commandExcerpt} from '../src/terminalSnapshot.js';
+
+function terminal(lines, wrapped=[]) {
+  return {buffer:{active:{baseY:0,cursorY:lines.length-1,getLine(i){
+    if(i>=lines.length)return;
+    return {isWrapped:wrapped.includes(i),translateToString:()=>lines[i]};
+  }}}};
+}
+test('manual commands keep order, omit unrelated blocks and join wrapped output',()=>{
+  const entries=terminalCommands(terminal(['banner','dev@box:~$ first','abc','def','dev@box:~$ ignored','private','dev@box:~$ last','  one','two','dev@box:~$ '],[3]));
+  assert.equal(entries.length,3);
+  assert.equal(commandExcerpt(entries,new Set([2,0])).text,'first\nabcdef\n\nlast\n  one\ntwo');
+  assert.equal(commandExcerpt(entries,new Set([2]),new Set([1])).text,'last\ntwo');
+  assert.throws(()=>commandExcerpt(entries,new Set([0,1]),new Set([0])));
+});
+test('status prompts, blank lines, unsubmitted input and unsupported prompts',()=>{
+  const entries=terminalCommands(terminal(['[root@node ~]# date','today','','PS C:\\> dir','a','PS C:\\> draft']));
+  assert.equal(entries.length,2);
+  assert.equal(entries[0].lines.length,2);
+  assert.equal(terminalCommands(terminal(['unrecognized prompt'])).length,0);
+});
+test('large selections do not silently drop output',()=>{
+  assert.throws(()=>commandExcerpt([{command:'a',lines:['a'.repeat(64000)]}],new Set([0])));
+});

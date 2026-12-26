@@ -573,7 +573,7 @@ impl Agent {
     ) -> Result<AgentResponse> {
         if !matches!(target, Target::Ssh { .. })
             || excerpt.trim().is_empty()
-            || excerpt.chars().count() > 8000
+            || excerpt.chars().count() > 64000
             || excerpt.to_ascii_uppercase().contains("PRIVATE KEY")
         {
             return Err("invalid SSH terminal excerpt".into());

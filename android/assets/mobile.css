@@ -91,3 +91,4 @@ header,nav,#keys{flex-shrink:0}
 #clearChat{align-self:flex-end;min-height:32px;padding:4px 10px;font-size:13px}
 #warning{color:#ffd596;padding:6px 12px}
 #settings #notifications{width:100%;margin:12px 0}
+#rules code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#82dbcd;margin-top:5px}

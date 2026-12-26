@@ -30,11 +30,10 @@
       <label class="check"><input type="checkbox" id="auto">Automatically run safe diagnostics</label>
       <label class="check"><input type="checkbox" id="share">Send filtered diagnostics to AI for follow-up steps</label>
       <small>Filtering cannot remove every secret. Review logs and custom results before sharing them for this task.</small>
-      <label>Auto-run utilities (blank for all safe presets)<input id="allow" placeholder="df, free, uptime" autocapitalize="off"></label>
-      <label>Blocked utilities<input id="deny" placeholder="reboot, shutdown" autocapitalize="off"></label>
       <div class="pair"><label>Max steps<input type="number" min="1" max="12" id="steps"></label>
       <label>Timeout (s)<input type="number" min="3" max="120" id="timeout"></label></div>
-      <small>Other commands always need approval. Changes save automatically.</small>
+      <small>Only listed patterns can run automatically. Changes apply to all profiles on this device.</small>
+      <details><summary>Tool permissions</summary><div id="rules"></div></details>
     </details>
       <label>OpenAI-compatible HTTPS base URL<input type="url" id="endpoint" placeholder="https://example.org/v1" autocomplete="off"></label>
       <label>Model<input id="model" autocapitalize="off"></label>

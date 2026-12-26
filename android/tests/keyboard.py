@@ -165,6 +165,7 @@ if "mInputShown=true" in shell("dumpsys","input_method"):
     shell("input","keyevent","BACK")
     time.sleep(1)
 tap(find("Send"))
+tap(find("Run once"))
 find("fixture uptime OK")
 find("stderr OK")
 

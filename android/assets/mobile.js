@@ -31,6 +31,7 @@ function mainTab(settings){
   $('homeTab').classList.toggle('active',!settings);
   if(settings){
     loadAI();
+    syncPermissions();
     $('notifications').hidden=!Eiksy.notificationsNeeded();
   }else $('token').value='';
 }
@@ -318,16 +319,50 @@ $('saveFile').onclick=()=>{
 };
 $('trustNew').checked=Eiksy.trustNew();
 $('trustNew').onchange=()=>Eiksy.trustNewHosts($('trustNew').checked);
-const policy={auto:true,share:false,allow:'',deny:'',steps:5,timeout:20,...JSON.parse(Eiksy.permissions())};
-for(const key of Object.keys(policy)){
-  const field=$(key);
-  if(field.type==='checkbox')field.checked=policy[key];
-  else field.value=policy[key];
-  field.onchange=()=>{
-    if(field.type==='number')field.value=Math.max(+field.min,Math.min(+field.max,Math.round(+field.value)));
-    policy[key]=field.type==='checkbox'?field.checked:field.type==='number'?Number(field.value):field.value.trim();
-    Eiksy.setPermissions(JSON.stringify(policy));
-  };
+const utilities=JSON.parse(Eiksy.utilities());
+let policy;
+function syncPermissions(){
+  policy={auto:false,share:false,allow:'',deny:'',steps:5,timeout:20,...JSON.parse(Eiksy.permissions())};
+  for(const key of ['auto','share','steps','timeout']){
+    const field=$(key);
+    if(field.type==='checkbox')field.checked=policy[key];
+    else field.value=policy[key];
+    field.onchange=()=>{
+      if(field.type==='number')field.value=Math.max(+field.min,Math.min(+field.max,Math.round(+field.value)));
+      policy[key]=field.type==='checkbox'?field.checked:Number(field.value);
+      Eiksy.setPermissions(JSON.stringify(policy));
+      if(key==='auto')syncPermissions();
+    };
+  }
+  $('rules').replaceChildren();
+  const blocked=new Set(policy.deny.split(/[,\s]+/).filter(Boolean));
+  const allowed=new Set(policy.allow.trim()?policy.allow.split(/[,\s]+/):Object.keys(utilities));
+  for(const [name,patterns] of Object.entries(utilities)){
+    const row=document.createElement('label');
+    row.textContent=name;
+    const select=document.createElement('select');
+    select.add(new Option('Ask every time','ask'));
+    if(patterns.length)select.add(new Option('Auto · listed diagnostics','auto'));
+    select.add(new Option('Block','block'));
+    select.value=blocked.has(name)?'block':policy.auto&&patterns.length&&allowed.has(name)?'auto':'ask';
+    select.onchange=()=>{
+      if(select.value==='block')blocked.add(name);else blocked.delete(name);
+      if(select.value==='auto'){
+        if(!policy.auto)allowed.clear();
+        policy.auto=true;
+        allowed.add(name);
+      }else allowed.delete(name);
+      policy.allow=Array.from(allowed).join(',')||'-';
+      policy.deny=Array.from(blocked).join(',');
+      Eiksy.setPermissions(JSON.stringify(policy));
+      syncPermissions();
+    };
+    row.append(select);
+    const examples=document.createElement('code');
+    examples.textContent=patterns.join('\n');
+    row.append(examples);
+    $('rules').append(row);
+  }
 }
 function loadAI(){
   const settings=JSON.parse(Eiksy.aiSettings());

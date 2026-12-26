@@ -18,6 +18,7 @@ fetch ssh com/github/mwiede/jsch/2.28.9/jsch-2.28.9 c474d2eaebc8b7d9ff019d9bec37
 fetch bc org/bouncycastle/bcprov-jdk18on/1.83/bcprov-jdk18on-1.83 82cf3a2af766c3bc874f6d36b9f20a8b99a8f09762dc776e8a227a45d8daaafb
 fetch ecj org/eclipse/jdt/ecj/3.40.0/ecj-3.40.0 05cc22a24e7982970f63a405fc6c820bc80b806f27f3c5a6236fc475f8f7152b
 xt=../frontend/node_modules/@xterm
+cp ../crates/eiksy-core/src/agent/policy.tsv "$out/assets/"
 cp assets/* "$xt"/xterm/lib/xterm.js "$xt"/xterm/css/xterm.css "$xt"/addon-fit/lib/addon-fit.js "$out/assets/"
 cp "$xt/xterm/LICENSE" "$out/assets/xterm-license.txt"
 cp "$xt/addon-fit/LICENSE" "$out/assets/fit-license.txt"

@@ -3,8 +3,21 @@ package com.snakeandgopher.eiksy.preview;
 import static com.snakeandgopher.eiksy.preview.CommandPolicy.*;
 
 public class PolicyTest {
-    public static void main(String[] args){
-        for(String cmd:SAFE) assert decide(cmd,true,"","")==Decision.AUTO:cmd;
+    public static void main(String[] args) throws Exception {
+        java.nio.file.Path root=java.nio.file.Paths.get("crates/eiksy-core/src/agent");
+        load(java.nio.file.Files.newInputStream(root.resolve("policy.tsv")));
+        for(String row:java.nio.file.Files.readAllLines(root.resolve("cases.tsv"))){
+            String[] fields=row.split("\t");
+            String cmd=fields[1];
+            Decision d=decide(cmd,true,"","");
+            String mode=d==Decision.DENY?"deny":d==Decision.CONFIRM?"ask":
+                feedback(cmd,false,true)==Feedback.AUTO?"diagnostic":"review";
+            assert fields[0].equals(mode):row;
+        }
+        for(String pattern:SAFE){
+            String cmd=pattern.replace("{unit}","app.service").replace("{count}","10");
+            assert decide(cmd,true,"","")==Decision.AUTO:cmd;
+        }
         assert decide("uptime",false,"","")==Decision.CONFIRM;
         assert decide("df -h",true,"free, uptime","")==Decision.CONFIRM;
         assert decide("df -h",true,"df","df")==Decision.DENY;

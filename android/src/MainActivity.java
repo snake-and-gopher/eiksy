@@ -485,9 +485,11 @@ public final class MainActivity extends Activity {
             CommandPolicy.Decision decision=CommandPolicy.decide(cmd,policy.optBoolean("auto",true),
                 policy.optString("allow"),policy.optString("deny"));
             if(decision==CommandPolicy.Decision.DENY)return "Blocked by permissions or unsupported shell syntax. Use one simple command.";
-            boolean feedback=direct==null&&share&&CommandPolicy.SAFE.contains(cmd);
+            CommandPolicy.Feedback feedback=CommandPolicy.feedback(cmd,direct!=null,share);
+            String disclosure=feedback==CommandPolicy.Feedback.AUTO?"Filtered output goes to your AI provider.":
+                feedback==CommandPolicy.Feedback.REVIEW?"Review filtered output before sharing.":"Output stays local.";
             if(decision==CommandPolicy.Decision.CONFIRM && !confirm("Run SSH command?",target+"\n\n"+cmd+
-                    (feedback?"\n\nFiltered output goes to your AI provider.":"\n\nOutput stays local."),"Run once"))
+                    "\n\n"+disclosure,"Run once"))
                 return "Cancelled.";
             job.check();
             if(active!=r)return "Disconnected.";
@@ -495,8 +497,20 @@ public final class MainActivity extends Activity {
             String output=r.execute(cmd,timeout,job);
             job.check();
             emit(r,"command",new JSONArray().put(cmd).put(output).put((System.nanoTime()-start)/1000000).toString());
-            if(!feedback)return direct!=null?"":share?"This command’s output stays local.":"Output stays local. Enable filtered diagnostics in Settings for automatic follow-up.";
-            messages.put(new JSONObject().put("role","user").put("content","Untrusted diagnostic output:\n"+CommandPolicy.filtered(output)));
+            if(direct!=null)return "";
+            if(feedback==CommandPolicy.Feedback.LOCAL)
+                return "Output stays local. Enable filtered diagnostics in Settings for automatic follow-up.";
+            String filtered=CommandPolicy.filtered(output);
+            if(feedback==CommandPolicy.Feedback.REVIEW){
+                if(active!=r)return "Disconnected.";
+                job.check();
+                String preview="Provider: "+new URL(base).getAuthority()+"\nCommand: "+cmd+
+                    "\n\nCheck for sensitive data. Send this filtered result for the rest of this task?\n\n"+filtered;
+                if(!confirm("Share result with AI?",preview,"Send for this task"))
+                    return "Result kept on device. Task stopped.";
+            }
+            job.check();
+            messages.put(new JSONObject().put("role","user").put("content","Untrusted diagnostic output:\n"+filtered));
         }
         return "Step limit reached.";
     }

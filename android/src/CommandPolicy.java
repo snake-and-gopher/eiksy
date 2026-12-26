@@ -25,7 +25,15 @@ final class CommandPolicy {
             return Decision.AUTO;
         return Decision.CONFIRM;
     }
+    enum Feedback { LOCAL, AUTO, REVIEW }
+    static Feedback feedback(String cmd,boolean direct,boolean share){
+        if(direct||!share)return Feedback.LOCAL;
+        // Service status may include journal lines. Only is-active gives a bounded state.
+        if(SAFE.contains(cmd)||(cmd.startsWith("systemctl is-active ")&&safe(cmd)))return Feedback.AUTO;
+        return Feedback.REVIEW;
+    }
     static String filtered(String output){
+        output=output.replaceAll("[\\p{Cc}\\p{Cf}&&[^\\n\\t]]"," ");
         if(output.contains("PRIVATE KEY"))return "[private key material omitted]";
         return output.replaceAll("(?im)^.*(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|bearer|://[^/ ]+@).*$","[redacted]")
             .replaceAll("[a-zA-Z0-9_+/=-]{32,}","[redacted]");

@@ -12,6 +12,16 @@ public class PolicyTest {
         assert decide("systemctl status app --no-pager",true,"","")==Decision.AUTO;
         assert decide("uptime; date",true,"","")==Decision.DENY;
         assert decide("uptime\ndate",true,"","")==Decision.DENY;
+        for(String cmd:new String[]{"uptime","systemctl status app --no-pager","journalctl -u app -n 20 --no-pager","ls /tmp"}){
+            assert feedback(cmd,false,false)==Feedback.LOCAL;
+            assert feedback(cmd,true,true)==Feedback.LOCAL;
+        }
+        assert feedback("uptime",false,true)==Feedback.AUTO;
+        assert feedback("systemctl is-active app",false,true)==Feedback.AUTO;
+        assert feedback("systemctl status app --no-pager",false,true)==Feedback.REVIEW;
+        assert feedback("journalctl -u app -n 20 --no-pager",false,true)==Feedback.REVIEW;
+        assert feedback("ls /tmp",false,true)==Feedback.REVIEW;
+        assert filtered("a\u0000b\nc").equals("a b\nc");
         assert !filtered("token=hidden").contains("hidden");
     }
 }

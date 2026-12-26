@@ -616,7 +616,7 @@ public final class SessionService extends Service {
         int timeout=Math.max(3,Math.min(120,policy.optInt("timeout",20)));
         boolean share=policy.optBoolean("share",false);
         boolean analyze=!excerpt.isEmpty();
-        if(analyze&&(excerpt.length()>8000||excerpt.toUpperCase(Locale.ROOT).contains("PRIVATE KEY")))
+        if(analyze&&(excerpt.length()>64000||excerpt.toUpperCase(Locale.ROOT).contains("PRIVATE KEY")))
             return "Remove sensitive or oversized terminal text.";
         String direct=analyze?null:question.startsWith("/run ")?question.substring(5).trim():CommandPolicy.safe(question)?question:null;
         if(!analyze&&question.equals("/help"))return "Use /run COMMAND or ask a question. Available utilities: "+CommandPolicy.TOOLS.keySet();

@@ -103,6 +103,8 @@ function edit(p={},connecting=false){
   if(!connecting||!$('submit').disabled)$('notice').textContent=saved===null?'Cannot unlock saved credentials. Enter them again.':'';
 }
 function goBack(){
+  const picker=document.querySelector('dialog.terminal-picker[open]');
+  if(picker){picker.close();return true;}
   if(!$('settings').hidden){mainTab(false);return true;}
   if(!$('login').hidden){
     if(!$('submit').disabled)showSessions();
@@ -453,12 +455,12 @@ $('removeExcerpt').onclick=discardExcerpt;
 $('attach').onclick=()=>{
   if(!term)return;
   try{
-    const snapshot=terminalSnapshot(term);
-    $('excerptNote').textContent=(snapshot.selected?'Selection':'Visible terminal')+
-      (snapshot.truncated?' · last 8000 characters':'')+' · Check for secrets. One request, analysis only.';
-    $('excerpt').value=snapshot.text;
-    $('preview').hidden=false;
-    $('ask').textContent='Send with text';
+    pickTerminal(term,({text,label})=>{
+      $('excerptNote').textContent=label+' · Check for secrets. One request, analysis only.';
+      $('excerpt').value=text;
+      $('preview').hidden=false;
+      $('ask').textContent='Send with text';
+    });
   }catch(error){warn(error.message);}
 };
 let pending;
@@ -543,6 +545,7 @@ function receive(event,value){
     case 'closed':{
       const connected=!!term;
       discardExcerpt();
+      document.querySelector('dialog.terminal-picker[open]')?.close();
       term?.dispose();
       term=null;
       $('screen').replaceChildren();

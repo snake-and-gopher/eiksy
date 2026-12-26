@@ -7,6 +7,7 @@
 <title>Eiksy</title>
 <link rel="stylesheet" href="xterm.css">
 <link rel="stylesheet" href="mobile.css">
+<link rel="stylesheet" href="terminalPicker.css">
 </head>
 <body>
 <header><strong>Eiksy</strong><span id="address">Android preview</span><button id="disconnect" hidden>Close</button></header>
@@ -94,7 +95,7 @@
     <div class="bar"><button id="attach">Attach terminal text</button><button id="clearChat" hidden>Clear chat</button></div>
     <div id="preview" hidden>
       <small id="excerptNote"></small>
-      <textarea id="excerpt" maxlength="8000" aria-label="Terminal excerpt" spellcheck="false" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
+      <textarea id="excerpt" maxlength="64000" aria-label="Terminal excerpt" spellcheck="false" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
       <button id="removeExcerpt">Remove</button>
     </div>
     <div id="chat" role="log" aria-label="Eiksy chat"></div>

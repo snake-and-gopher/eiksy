@@ -34,3 +34,7 @@ Sessions and Settings are separate bottom tabs. Open a saved profile to start on
 An Android foreground service maintains live sessions while the app is in the background. Allow notifications in Settings to see the session count. Force-stop, network loss, process termination and device reboot can still end SSH connections. Use a remote terminal multiplexer for long-running commands.
 
 Chat history, including local command output, is encrypted per profile on this device. Reconnecting restores the latest 100 entries within a 120,000-character storage budget. Clear chat or delete the profile to remove the history. History is sent only when you ask the model a new question.
+
+## Share terminal output
+
+Use **Attach terminal text** inside a session chat to inspect recent commands. Prompt detection is approximate and limited to the retained terminal buffer. Multiple selections include complete displayed outputs in execution order. With one command choose **Full output** or **Choose lines**. Review and edit before sending. Command blocks are unmasked, so remove any secrets. The manual fallback uses selected text or visible rows. An attached question is analysis only. Only the question and answer are saved in chat. The answer may quote the excerpt.

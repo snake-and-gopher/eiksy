@@ -488,6 +488,7 @@ async fn ai_ask(
     session: Option<String>,
     text: String,
     diagnostic: Option<String>,
+    reviewed: Option<bool>,
 ) -> Result<eiksy_core::agent::AgentResponse> {
     work(&state, move |d| {
         if let Some(id) = session {
@@ -497,7 +498,9 @@ async fn ai_ask(
             };
             let agent = d.agents.entry(id).or_default();
             match diagnostic {
-                Some(key) => agent.continue_diagnostic(&mut d.app, target, &key),
+                Some(key) => {
+                    agent.continue_diagnostic(&mut d.app, target, &key, reviewed.unwrap_or(false))
+                }
                 None => agent.ask(&mut d.app, target, text),
             }
         } else {
@@ -511,6 +514,7 @@ async fn ai_permissions(
     state: State<'_, Shared>,
     session: String,
     change: Option<(String, String)>,
+    limits: Option<eiksy_core::agent::Limits>,
 ) -> Result<serde_json::Value> {
     work(&state, move |d| {
         let (profile_id, _) = d.tabs.get(&session).ok_or("session is not open")?;
@@ -519,10 +523,11 @@ async fn ai_permissions(
         };
         let agent = d.agents.entry(session).or_default();
         agent.restore(&d.app, &target)?;
+        if let Some(limits)=limits{agent.set_limits(limits)?;}
         if let Some((name, mode)) = change {
             agent.set_permission(&mut d.app, target, name, &mode)?;
         }
-        Ok(serde_json::json!({"tools":agent.permissions(),"pending":agent.snapshot().pending}))
+        Ok(serde_json::json!({"tools":agent.permissions(),"pending":agent.snapshot().pending,"limits":agent.snapshot().limits}))
     })
     .await
 }

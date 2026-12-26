@@ -47,7 +47,7 @@ Windows requires MSVC and the WebView2 runtime. SSH Kerberos uses native Linux G
 - Saved SSH profiles, key/password/agent/GSSAPI authentication, ProxyJump, pinned host keys, multiple SSH terminal and SFTP sessions.
 - Password-wrapped encrypted storage, OS keyring, explicit lock/unlock.
 - OpenAI-compatible loopback or explicitly enabled HTTPS provider. Desktop chat is separate from session agents; CLI AI operates on the local host only.
-- Typed command proposals, exact allow/always-for-this-chat/deny decisions, bounded outputs, redacted audit hashes and encrypted conversation history. Raw command results are not automatically sent to the model.
+- Typed command proposals, per-session diagnostic presets and one-time approvals, bounded outputs, redacted audit hashes and encrypted conversation history. Raw command results are not automatically sent to the model.
 - Linux local commands run without a shell or additional privileges; other platforms currently reject local execution rather than silently weaken security.
 
 See [Rust runtime](docs/rust-runtime.md), [release acceptance](docs/release-acceptance.md), [AI](docs/ai.md), [CLI](docs/cli.md), and [security](SECURITY.md). The acceptance checklist is authoritative; do not treat a successful build alone as proof of complete product parity.

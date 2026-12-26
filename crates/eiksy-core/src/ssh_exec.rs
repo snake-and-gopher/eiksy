@@ -6,7 +6,6 @@ use std::{
 };
 
 const MAX_OUTPUT: usize = 32 * 1024;
-const DEADLINE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct CommandResult {
@@ -34,12 +33,13 @@ fn result(status: Option<i32>, stdout: Vec<u8>, stderr: Vec<u8>, truncated: bool
 pub(crate) fn execute(
     connection: &AuthenticatedSshSession,
     command: &str,
+    timeout: Duration,
 ) -> io::Result<CommandResult> {
     #[cfg(any(target_os = "linux", windows))]
     if let Some(session) = connection.gssapi() {
         use russh::ChannelMsg;
         return session.runtime.block_on(async {
-            tokio::time::timeout(DEADLINE, async {
+            tokio::time::timeout(timeout, async {
                 let mut channel = session
                     .handle
                     .channel_open_session()
@@ -93,7 +93,7 @@ pub(crate) fn execute(
     // Own this fresh connection exclusively: restore blocking mode on every exit.
     session.set_blocking(false);
     let res = (|| {
-        let deadline = Instant::now() + DEADLINE;
+        let deadline = Instant::now() + timeout;
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut truncated = false;

@@ -1,0 +1,19 @@
+diagnostic	uptime
+diagnostic	df -Th
+diagnostic	systemctl is-active nginx.service
+diagnostic	ip route
+review	systemctl status sshd.service --no-pager
+review	journalctl -u app@1.service -n 20 --no-pager
+review	cat /etc/os-release
+review	ls -la
+ask	ls /tmp
+ask	systemctl restart nginx
+ask	journalctl -u app -n 200 --no-pager
+ask	systemctl status --all --no-pager
+ask	rm old.txt
+ask	cat /tmp/message
+deny	sudo uptime
+deny	bash -c uptime
+deny	ip netns exec app uptime
+deny	uptime; date
+deny	unknown

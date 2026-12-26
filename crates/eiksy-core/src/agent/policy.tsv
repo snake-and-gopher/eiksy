@@ -1,0 +1,64 @@
+System	diagnostic	uptime
+System	diagnostic	uname -a
+System	diagnostic	uname -srm
+System	diagnostic	uname -r
+System	review	id
+System	diagnostic	hostname
+System	diagnostic	free -h
+System	diagnostic	free
+System	diagnostic	free -m
+System	diagnostic	df -h
+System	diagnostic	df
+System	diagnostic	df -i
+System	diagnostic	df -Th
+System	diagnostic	lsblk
+System	review	ps -eo pid,comm,%cpu,%mem --sort=-%cpu
+System	review	ps -eo pid,comm,%cpu,%mem --sort=-%mem
+System	diagnostic	systemctl --failed --no-pager
+System	diagnostic	systemctl is-system-running
+System	diagnostic	systemctl is-active {unit}
+System	review	systemctl status {unit} --no-pager
+System	review	journalctl --disk-usage
+System	review	journalctl -u {unit} -n {count} --no-pager
+System	review	whoami
+System	diagnostic	nproc
+System	diagnostic	lscpu
+System	diagnostic	vmstat
+System	diagnostic	vmstat 1 3
+System	diagnostic	date
+Files	review	pwd
+Files	review	ls -la
+Files	review	ls
+Files	review	ls -l
+Files	review	ls -lah
+Files	ask	stat
+Files	ask	du
+Files	review	cat /proc/loadavg
+Files	review	cat /proc/meminfo
+Files	review	cat /etc/os-release
+Files	ask	head
+Files	ask	tail
+Files	ask	grep
+Files	ask	wc
+Files	ask	sha256sum
+Files	ask	mkdir
+Files	ask	touch
+Files	ask	cp
+Files	ask	mv
+Files	ask	rm
+Files	ask	chmod
+Files	ask	chown
+Network	diagnostic	ip addr show
+Network	diagnostic	ip a
+Network	diagnostic	ip -br addr
+Network	diagnostic	ip route
+Network	diagnostic	ip link show
+Network	diagnostic	ss -lnt
+Network	diagnostic	ss -s
+Network	diagnostic	ss -lntu
+Network	ask	getent
+Network	diagnostic	resolvectl status
+Network	ask	ping
+Network	ask	dig
+Network	ask	traceroute
+Network	diagnostic	nmcli device status

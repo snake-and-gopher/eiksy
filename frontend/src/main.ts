@@ -600,6 +600,8 @@ function permissionTab(d:HTMLDialogElement, parent:HTMLElement, preferred?:strin
       const timeout=field('Timeout in seconds (3–120)','number',String(data.limits.timeout));
       steps.min='1';steps.max='12';timeout.min='3';timeout.max='120';
       body.append(consent,steps.parentElement!,timeout.parentElement!,button('Apply agent settings',()=>refreshRules(undefined,undefined,{share:share.checked,steps:+steps.value,timeout:+timeout.value})));
+      body.append(button('Enable all listed diagnostics',()=>refreshRules(['*','auto'])),
+        button('Ask for all commands',()=>refreshRules(['*','ask'])));
       let group='';
       for(const tool of data.tools){
         if(group!==tool.group){

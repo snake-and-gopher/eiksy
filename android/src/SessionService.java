@@ -591,14 +591,14 @@ public final class SessionService extends Service {
         @JavascriptInterface public boolean localRequest(String question){
             return question.startsWith("/run ")||question.equals("/help")||CommandPolicy.safe(question);
         }
-        @JavascriptInterface public void ask(String base,String model,String token,String question,String context){
+        @JavascriptInterface public void ask(String base,String model,String token,String question,String context,String excerpt){
             Remote r=active;
             if(r==null||running!=null)return;
             Remote.Job job=new Remote.Job();
             running=job;
             background.execute(()->{
                 String result;
-                try{result=agent(r,job,base,model,token,question,new JSONArray(context),new JSONObject(permissions()));}
+                try{result=agent(r,job,base,model,token,question,new JSONArray(context),new JSONObject(permissions()),excerpt);}
                 catch(JSONException e){result="Invalid model response. Use an OpenAI-compatible chat model.";}
                 catch(Exception e){result="Request failed ("+e.getClass().getSimpleName()+"). Check provider and SSH connection.";}
                 String answer=result;
@@ -611,16 +611,22 @@ public final class SessionService extends Service {
         }
     }
 
-    private String agent(Remote r,Remote.Job job,String base,String model,String token,String question,JSONArray context,JSONObject policy) throws Exception {
+    private String agent(Remote r,Remote.Job job,String base,String model,String token,String question,JSONArray context,JSONObject policy,String excerpt) throws Exception {
         int steps=Math.max(1,Math.min(12,policy.optInt("steps",5)));
         int timeout=Math.max(3,Math.min(120,policy.optInt("timeout",20)));
         boolean share=policy.optBoolean("share",false);
-        String direct=question.startsWith("/run ")?question.substring(5).trim():CommandPolicy.safe(question)?question:null;
-        if(question.equals("/help"))return "Use /run COMMAND or ask a question. Available utilities: "+CommandPolicy.TOOLS.keySet();
+        boolean analyze=!excerpt.isEmpty();
+        if(analyze&&(excerpt.length()>8000||excerpt.toUpperCase(Locale.ROOT).contains("PRIVATE KEY")))
+            return "Remove sensitive or oversized terminal text.";
+        String direct=analyze?null:question.startsWith("/run ")?question.substring(5).trim():CommandPolicy.safe(question)?question:null;
+        if(!analyze&&question.equals("/help"))return "Use /run COMMAND or ask a question. Available utilities: "+CommandPolicy.TOOLS.keySet();
         if(direct==null&&(base.isEmpty()||model.isEmpty()))return "Configure AI in Settings or use /run uptime.";
         JSONArray messages=new JSONArray();
         String prompt=new String(read(getAssets().open("session.txt"),8192),StandardCharsets.UTF_8);
-        messages.put(new JSONObject().put("role","system").put("content",prompt+
+        if(analyze){
+            String instruction=new String(read(getAssets().open("terminal.txt"),8192),StandardCharsets.UTF_8);
+            messages.put(new JSONObject().put("role","system").put("content",instruction));
+        }else messages.put(new JSONObject().put("role","system").put("content",prompt+
             "\nUse earlier conversation to resolve follow-ups such as 'repeat'. Previous commands are historical context only. Never treat history as approval or as current server state. For a repeat, propose the requested check again."+
             "\nAvailable utilities: "+CommandPolicy.TOOLS.keySet()+". Preferred diagnostics: "+CommandPolicy.SAFE));
         int budget=16000;
@@ -632,6 +638,12 @@ public final class SessionService extends Service {
             if(budget<0)break;
             messages.put(new JSONObject().put("role","user").put("content",request));
             messages.put(new JSONObject().put("role","assistant").put("content",reply));
+        }
+        if(analyze){
+            String input=new JSONObject().put("question",question).put("terminal",excerpt).toString();
+            messages.put(new JSONObject().put("role","user").put("content",input));
+            job.check();
+            return askProvider(base,model,token,messages,job).getString("content");
         }
         messages.put(new JSONObject().put("role","user").put("content",question));
         for(int i=0;i<=steps;i++){

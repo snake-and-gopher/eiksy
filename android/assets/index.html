@@ -91,11 +91,16 @@
     </div>
   </div>
   <div id="ai" hidden>
-    <button id="clearChat" hidden>Clear chat</button>
+    <div class="bar"><button id="attach">Attach terminal text</button><button id="clearChat" hidden>Clear chat</button></div>
+    <div id="preview" hidden>
+      <small id="excerptNote"></small>
+      <textarea id="excerpt" maxlength="8000" aria-label="Terminal excerpt" spellcheck="false" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
+      <button id="removeExcerpt">Remove</button>
+    </div>
     <div id="chat" role="log" aria-label="Eiksy chat"></div>
     <div class="bar"><textarea rows="2" id="question" aria-label="Message" placeholder="Ask Eiksy or /run uptime"></textarea>
     <button id="ask">Send</button><button id="stop" hidden>Stop</button></div>
   </div>
 </section>
-<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="chatContext.js"></script><script src="mobile.js"></script>
+<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="terminalSnapshot.js"></script><script src="chatContext.js"></script><script src="mobile.js"></script>
 </body></html>

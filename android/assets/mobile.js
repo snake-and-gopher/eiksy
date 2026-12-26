@@ -423,6 +423,7 @@ $('clearChat').onclick=()=>{
   }
   if(!Eiksy.saveChat(profileId,'[]'))return warn('Could not clear chat.');
   $('chat').replaceChildren();
+  discardExcerpt();
   historyItems=[];
   $('clearChat').hidden=true;
 };
@@ -443,6 +444,23 @@ function message(kind,text){
   $('chat').scrollTop=$('chat').scrollHeight;
   return item;
 }
+function discardExcerpt(){
+  $('preview').hidden=true;
+  $('excerpt').value='';
+  $('ask').textContent='Send';
+}
+$('removeExcerpt').onclick=discardExcerpt;
+$('attach').onclick=()=>{
+  if(!term)return;
+  try{
+    const snapshot=terminalSnapshot(term);
+    $('excerptNote').textContent=(snapshot.selected?'Selection':'Visible terminal')+
+      (snapshot.truncated?' · last 8000 characters':'')+' · Check for secrets. One request, analysis only.';
+    $('excerpt').value=snapshot.text;
+    $('preview').hidden=false;
+    $('ask').textContent='Send with text';
+  }catch(error){warn(error.message);}
+};
 let pending;
 $('ask').onclick=()=>{
   const question=$('question').value.trim();
@@ -450,8 +468,11 @@ $('ask').onclick=()=>{
   const {base,model,token}=JSON.parse(Eiksy.aiSettings());
   const target=[profileId,$('host').value,$('port').value,$('user').value];
   const localScope=JSON.stringify(target);
-  const request=repeatDiagnostic(historyItems,question,localScope,cmd=>Eiksy.safeDiagnostic(cmd));
-  const local=Eiksy.localRequest(request);
+  const excerpt=$('preview').hidden?'':$('excerpt').value;
+  if(!$('preview').hidden&&!excerpt.trim())return warn('Remove the empty excerpt or attach terminal text.');
+  if(excerpt&&(!base||!model))return warn('Configure an AI provider in Settings first.');
+  const request=excerpt?question:repeatDiagnostic(historyItems,question,localScope,cmd=>Eiksy.safeDiagnostic(cmd));
+  const local=!excerpt&&Eiksy.localRequest(request);
   turnScope=local?localScope:base&&model?JSON.stringify([...target,base,model]):'';
   const context=local?[]:chatContext(historyItems,turnScope);
   remember('user',question);
@@ -461,7 +482,8 @@ $('ask').onclick=()=>{
   $('ask').hidden=true;
   $('stop').hidden=false;
   pending=message('agent','Working…');
-  Eiksy.ask(base||'',model||'',token||'',request,JSON.stringify(context));
+  Eiksy.ask(base||'',model||'',token||'',request,JSON.stringify(context),excerpt);
+  discardExcerpt();
 };
 $('stop').onclick=()=>Eiksy.stopAgent();
 function recordCommand(value){
@@ -520,6 +542,7 @@ function receive(event,value){
       break;
     case 'closed':{
       const connected=!!term;
+      discardExcerpt();
       term?.dispose();
       term=null;
       $('screen').replaceChildren();

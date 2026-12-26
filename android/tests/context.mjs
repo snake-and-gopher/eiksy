@@ -42,7 +42,9 @@ function boot(profile){
   assert(!get('sessionNotice').textContent.includes('AI settings'));
   ctx.edit({id:profile,name:'test',host:'server',port:22,user:'test'},true);
   ctx.restoreChat();
+  get('preview').hidden=true;
   return {
+    attach(text){get('preview').hidden=false;get('excerpt').value=text;},
     ask(q){get('question').value=q;get('ask').onclick();return JSON.parse(calls.at(-1)[4]);},
     answer(text){ctx.receive('answer',text)},
     command(cmd){ctx.receive('command',JSON.stringify([cmd,'PRIVATE OUTPUT',12]))},
@@ -81,3 +83,13 @@ for(let i=0;i<20;i++){
   assert(previous.reduce((n,m)=>n+m.content.length,0)<=16000);
 }
 console.log('Context, reconnect, profile isolation, local repeat, clear and limits passed');
+
+chat=boot('snapshot');
+chat.attach('status: manual output');
+chat.ask('Explain it');
+assert.equal(calls.at(-1)[5],'status: manual output');
+chat.answer('Analysis');
+const next=chat.ask('Follow up');
+assert.equal(calls.at(-1)[5],'');
+assert(!JSON.stringify(next).includes('manual output'));
+assert(!store.get('snapshot').includes('manual output'));

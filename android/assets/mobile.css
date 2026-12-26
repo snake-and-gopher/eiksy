@@ -92,3 +92,8 @@ header,nav,#keys{flex-shrink:0}
 #warning{color:#ffd596;padding:6px 12px}
 #settings #notifications{width:100%;margin:12px 0}
 #rules code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#82dbcd;margin-top:5px}
+#ai>.bar{flex:none;margin:3px 0}
+#attach,#removeExcerpt{padding:7px 10px;min-height:36px;font-size:13px}
+#preview{max-height:45%;overflow:auto}
+#excerpt{white-space:pre;overflow:auto;font:13px/1.45 monospace;height:15vh}
+#ask{flex-shrink:0}

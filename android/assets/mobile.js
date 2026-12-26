@@ -2,10 +2,46 @@
 const $ = id => document.getElementById(id);
 let term, fit, ctrl=false, path='.', loaded=false;
 let savedKey='',profileId='', font=Eiksy.fontSize();
+let live=[];
+function showTabs(value){
+  live=JSON.parse(value);
+  const bar=$('live');
+  bar.replaceChildren();
+  bar.hidden=!live.length||!$('login').hidden;
+  function add(id,name){
+    const button=document.createElement('button');
+    button.textContent=name;
+    if(id===(term?profileId:''))button.className='active';
+    button.onclick=()=>{
+      if(id===(term?profileId:'')){if(!id)mainTab(false);return;}
+      Eiksy.switchSession(id);
+    };
+    bar.append(button);
+  }
+  if(term)add('','‹ Sessions');
+  for(const [id,name] of live)add(id,'● '+name);
+  const active=bar.querySelector('.active');
+  if(active)bar.scrollLeft=Math.max(0,active.offsetLeft-100);
+}
+function mainTab(settings){
+  $('bottom').hidden=false;
+  $('sessions').hidden=settings;
+  $('settings').hidden=!settings;
+  $('settingsTab').classList.toggle('active',settings);
+  $('homeTab').classList.toggle('active',!settings);
+  if(settings){
+    loadAI();
+    $('notifications').hidden=!Eiksy.notificationsNeeded();
+  }else $('token').value='';
+}
+$('notifications').onclick=()=>Eiksy.notifications();
+$('settingsTab').onclick=()=>mainTab(true);
+$('homeTab').onclick=()=>mainTab(false);
 function showSessions(note=''){
   clearKey();
   $('login').hidden=true;
-  $('sessions').hidden=false;
+  mainTab(false);
+  showTabs(Eiksy.sessions());
   $('profiles').replaceChildren();
   const profiles=JSON.parse(Eiksy.profiles()).sort((a,b)=>a.name.localeCompare(b.name));
   for(const p of profiles){
@@ -15,10 +51,12 @@ function showSessions(note=''){
     const sub=document.createElement('small');
     sub.textContent=p.user+'@'+p.host+':'+p.port+' · '+(p.useKey?'Private key':'Password');
     const connect=document.createElement('button');
-    connect.textContent='Connect';
-    connect.onclick=()=>edit(p,true);
+    const online=live.some(([id])=>p.id===id);
+    connect.textContent=online?'Resume':'Connect';
+    connect.onclick=()=>online?Eiksy.switchSession(p.id):edit(p,true);
     const settings=document.createElement('button');
     settings.textContent='Edit';
+    settings.hidden=online;
     settings.onclick=()=>edit(p);
     row.append(sub,connect,settings);
     $('profiles').append(row);
@@ -30,7 +68,7 @@ function edit(p={},connecting=false){
   $('title').textContent=connecting?p.user+'@'+p.host+':'+p.port:(p.id?'Edit session':'New session');
   $('submit').textContent=connecting?'Continue':'Check Connection';
   $('login').classList.remove('automatic');
-  $('settings').open=false;
+  $('bottom').hidden=$('live').hidden=true;
   profileId=p.id||'';
   $('sessions').hidden=true;
   $('login').hidden=false;
@@ -59,13 +97,14 @@ function edit(p={},connecting=false){
   if(!connecting||!$('submit').disabled)$('notice').textContent=saved===null?'Cannot unlock saved credentials. Enter them again.':'';
 }
 function goBack(){
+  if(!$('settings').hidden){mainTab(false);return true;}
   if(!$('login').hidden){
     if(!$('submit').disabled)showSessions();
     return true;
   }
   if(!$('session').hidden){
     if(!$('files').hidden&&!$('filePane').hidden){leaveFile();return true;}
-    tab('terminal');
+    if($('terminal').hidden)tab('terminal');else Eiksy.switchSession('');
     return true;
   }
   return false;
@@ -103,6 +142,7 @@ function tab(id){
     $(key+'Tab').classList.toggle('active',id===key);
   }
   if(id==='terminal')requestAnimationFrame(fitTerminal);
+  if(id==='ai')$('chat').scrollTop=$('chat').scrollHeight;
   if(id==='files'&&!loaded)list('.');
 }
 for(const key of ['terminal','files','ai'])$(key+'Tab').onclick=()=>tab(key);
@@ -171,7 +211,7 @@ function submit(save){
   busy(true);
   const checkOnly=!$('details').hidden;
   $('notice').textContent=checkOnly?'Checking…':'Connecting…';
-  Eiksy.connect(host,port,user,$('secret').value,$('auth').selectedIndex===1,80,24,checkOnly,savedKey);
+  Eiksy.connect(host,port,user,$('secret').value,$('auth').selectedIndex===1,80,24,checkOnly,savedKey,profileId,$('name').value.trim()||host);
 
 };
 $('disconnect').onclick=()=>{
@@ -295,10 +335,6 @@ function loadAI(){
   $('model').value=settings.model||'';
   $('token').value=settings.token||'';
 }
-$('settings').ontoggle=()=>{
-  if($('settings').open)loadAI();
-  else $('token').value='';
-};
 $('endpoint').oninput=()=>{$('token').value='';};
 $('saveAI').onclick=()=>{
   const base=$('endpoint').value.trim(),model=$('model').value.trim();
@@ -316,9 +352,42 @@ $('saveAI').onclick=()=>{
     return;
   }
   $('aiNote').textContent='';
-  $('settings').open=false;
+  mainTab(false);
   $('sessionNotice').textContent='AI settings saved.';
 };
+let historyItems=[];
+function remember(kind,value){
+  historyItems.push([kind,value]);
+  while(historyItems.length>100||JSON.stringify(historyItems).length>120000)historyItems.shift();
+  if(!Eiksy.saveChat(profileId,JSON.stringify(historyItems)))warn('Unable to save chat history.');
+  $('clearChat').hidden=false;
+  $('clearChat').textContent='Clear chat';
+}
+function restoreChat(){
+  historyItems=JSON.parse(Eiksy.chat(profileId));
+  $('clearChat').hidden=!historyItems.length;
+  $('clearChat').textContent='Clear chat';
+  for(const [kind,value] of historyItems){
+    if(kind==='command')recordCommand(value);
+    else message(kind,value);
+  }
+}
+$('clearChat').onclick=()=>{
+  if(pending)return;
+  if($('clearChat').textContent==='Clear chat'){
+    $('clearChat').textContent='Confirm clear';
+    return;
+  }
+  if(!Eiksy.saveChat(profileId,'[]'))return warn('Could not clear chat.');
+  $('chat').replaceChildren();
+  historyItems=[];
+  $('clearChat').hidden=true;
+};
+function warn(text){
+  $('warning').textContent=text;
+  $('warning').hidden=false;
+}
+$('warning').onclick=()=>{$('warning').hidden=true;};
 function message(kind,text){
   const item=document.createElement('div');
   item.className='message '+kind;
@@ -336,6 +405,7 @@ $('ask').onclick=()=>{
   const question=$('question').value.trim();
   if(!question)return;
   const {base,model,token}=JSON.parse(Eiksy.aiSettings());
+  remember('user',question);
   message('user',question);
   $('question').value='';
   $('ask').disabled=true;
@@ -355,11 +425,22 @@ function recordCommand(value){
   const body=document.createElement('pre');
   body.textContent=output;
   entry.append(title,body);
-  $('chat').insertBefore(entry,pending);
+  $('chat').insertBefore(entry,pending||null);
   $('chat').scrollTop=$('chat').scrollHeight;
 };
 function receive(event,value){
   switch(event){
+    case 'warning': warn(value);break;
+    case 'resumeSpace':
+    case 'tabs':
+      showTabs(value);
+      font=Eiksy.fontSize();
+      zoom(0);
+      if(term){
+        term.options.fontSize=font;
+        requestAnimationFrame(fitTerminal);
+      }else if(!$('sessions').hidden)showSessions($('sessionNotice').textContent);
+      break;
     case 'key':
       savedKey='';
       if(!$('keyPath').hidden)$('secret').value='';
@@ -379,6 +460,8 @@ function receive(event,value){
       term.loadAddon(fit);
       term.open($('screen'));
       term.onData(send);
+      showTabs(Eiksy.sessions());
+      restoreChat();
       fitTerminal();
       break;
     case 'output':
@@ -424,11 +507,11 @@ function receive(event,value){
     case 'fileStatus': fileStatus(value);break;
     case 'files': files(JSON.parse(value));break;
     case 'fileError': $('count').textContent=value;break;
-    case 'command': recordCommand(value);break;
+    case 'command': remember(event,value);recordCommand(value);break;
     case 'answer':
       pending?.remove();
       pending=null;
-      if(value)message(event,value);
+      if(value){remember(event,value);message(event,value);}
       $('stop').hidden=true;
       $('ask').hidden=false;
       $('ask').disabled=false;

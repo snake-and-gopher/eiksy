@@ -14,7 +14,7 @@ Open the **Android preview** run in GitHub Actions, download the **eiksy-android
 4. In **AI**, enter `uptime`, `/run df -h` or `/help` directly without a provider. For natural-language tasks, save an HTTPS OpenAI-compatible chat endpoint, model and optional token in Settings. The model must follow JSON instructions. Under **Agent permissions**, enable filtered output sharing for follow-up steps. By default the agent stops after a command and keeps its results local. Preset diagnostics and service active states can return filtered output automatically. Other results require approval of a filtered preview before they enter the current task context. Cancel keeps the result local and stops the task. Direct commands stay local. Filtering is best-effort and host details may be disclosed. Each request starts a fresh context.
    - Auto-run applies only to approved diagnostic patterns. Restrict it with a comma-separated utility list. Blocked names apply to the first utility, not downstream processes. All other simple commands require approval. Review every argument. The agent runs with the SSH account's permissions. Shell syntax is rejected.
    - Each command runs in a separate exec channel. The chat records the command, duration and combined output (16 KiB limit). Stop interrupts local processing and closes the channel but cannot undo remote actions.
-5. Close disconnects the session. Enable **Save encrypted private key** before saving a profile to keep a local encrypted copy (independent of the passphrase checkbox). Save again with that option cleared to remove the copy. Keep your original key safe because uninstalling removes the copy. The app saves accepted server fingerprints in private preferences. It has no background service, port forwarding, jump hosts or Kerberos.
+5. Close disconnects the session. Enable **Save encrypted private key** before saving a profile to keep a local encrypted copy (independent of the passphrase checkbox). Save again with that option cleared to remove the copy. Keep your original key safe because uninstalling removes the copy. The app saves accepted server fingerprints in private preferences. It has no port forwarding, jump hosts or Kerberos.
 
 ## Build on Linux
 
@@ -26,3 +26,11 @@ android/build.sh
 ```
 
 The script checks Maven dependency hashes and verifies the APK signature and alignment. The signed preview and local development key are in the ignored `android/build/` directory. Never use this signing key for production.
+
+## Session switching and background work
+
+Sessions and Settings are separate bottom tabs. Open a saved profile to start one connection per profile. Use the top strip to switch servers or return to Sessions. Resume keeps the existing shell, SFTP view, editor and chat. Close disconnects only the selected session.
+
+An Android foreground service maintains live sessions while the app is in the background. Allow notifications in Settings to see the session count. Force-stop, network loss, process termination and device reboot can still end SSH connections. Use a remote terminal multiplexer for long-running commands.
+
+Chat history, including local command output, is encrypted per profile on this device. Reconnecting restores the latest 100 entries within a 120,000-character storage budget. Clear chat or delete the profile to remove the history. Restoring the display does not send past messages to the provider.

@@ -56,7 +56,6 @@ header,nav,#keys{flex-shrink:0}
 @media(max-width:360px){nav{gap:3px;padding-inline:4px}nav button{font-size:12px}}
 #keyRow,#rememberRow{display:flex;align-items:center;gap:10px}
 #rememberKey,#remember{width:20px;min-height:20px;margin:0;accent-color:#70dfc3}
-#settings{background:#19232e;border-radius:12px;padding:4px 14px}
 #ai{display:flex;flex:1;flex-direction:column;padding:8px 12px;min-width:0}
 #chat{flex:1;overflow:auto;min-height:0}
 .message{margin:10px 0;background:#19232e;padding:12px;border-radius:12px;line-height:1.5}
@@ -80,3 +79,15 @@ header,nav,#keys{flex-shrink:0}
 #permissions{border-bottom:1px solid #304050;padding-bottom:8px}
 .command summary{font-family:monospace;overflow-wrap:anywhere}
 #stop{color:#ffac9e}
+#sessions,#settings{flex:1;min-height:0}
+#settings h2{font-size:17px;margin:18px 0 10px}
+#bottom{border-top:1px solid #304050;background:#15212d;padding:9px 16px}
+#bottom button{border:0;background:transparent;color:#a1b7ca}
+#bottom button.active{background:#15413d;color:#8ee1cd}
+#live{position:relative;display:flex;flex:none;overflow-x:auto;gap:6px;padding:5px 10px;background:#111d28;scrollbar-width:none}
+#live button{white-space:nowrap;min-height:36px;padding:6px 12px;max-width:65vw;overflow:hidden;text-overflow:ellipsis;flex:none;font-size:13px}
+#live button:first-child:not(.active){position:sticky;left:0}
+#live button.active{border-color:#70dfc3}
+#clearChat{align-self:flex-end;min-height:32px;padding:4px 10px;font-size:13px}
+#warning{color:#ffd596;padding:6px 12px}
+#settings #notifications{width:100%;margin:12px 0}

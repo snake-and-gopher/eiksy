@@ -86,7 +86,7 @@ jobs:
           echo "::error::$(adb logcat -d -s AndroidRuntime:E | head -8 | tr '\n' ' ')"
           exit 1
       - name: Test saved session and terminal keyboard
-        timeout-minutes: 4
+        timeout-minutes: 8
         run: |
           python3 -m venv "$RUNNER_TEMP/ssh-test"
           source "$RUNNER_TEMP/ssh-test/bin/activate"

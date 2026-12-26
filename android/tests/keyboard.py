@@ -51,18 +51,21 @@ def serve():
             probe.add_server_key(key)
             probe.start_server(server=Fixture())
             assert probe.accept(30) is None and not probe.is_active(), "Check opened a channel or stayed connected"
-        client, _ = server.accept()
-        with paramiko.Transport(client) as transport:
-            transport.add_server_key(key)
-            transport.start_server(server=Fixture())
-            channel = transport.accept(30)
-            if not ready.wait(30):
-                return
-            channel.sendall(b"line\r\n" * 80 + b"test $ ")
-            while data := channel.recv(256):
-                if b"\t" in data:
-                    tab_received.set()
-                channel.sendall(b"test $ ")
+        def handle(client):
+            with paramiko.Transport(client) as transport:
+                transport.add_server_key(key)
+                transport.start_server(server=Fixture())
+                channel = transport.accept(30)
+                if not ready.wait(30):
+                    return
+                channel.sendall(b"line\r\n" * 80 + b"test $ ")
+                while data := channel.recv(256):
+                    if b"\t" in data:
+                        tab_received.set()
+                    channel.sendall(b"test $ ")
+        while True:
+            client, _ = server.accept()
+            threading.Thread(target=handle,args=(client,),daemon=True).start()
 
 
 def shell(*args):
@@ -164,3 +167,39 @@ if "mInputShown=true" in shell("dumpsys","input_method"):
 tap(find("Send"))
 find("fixture uptime OK")
 find("stderr OK")
+
+# Verify the service survives backgrounding and a second profile has its own shell.
+shell("input","keyevent","HOME")
+time.sleep(2)
+assert "isForeground=true" in shell("dumpsys","activity","services",package)
+shell("am","start","-W","-n",package+"/.MainActivity")
+find("fixture uptime OK")
+tap(find("‹ Sessions"))
+tap(find("Settings"))
+find("Terminal & SSH")
+tap(next(n for n in screen() if n.get("text")=="Sessions" and n.get("clickable")=="true"))
+shell("settings","put","secure","show_ime_with_hard_keyboard",0)
+tap(find("New session"))
+fields = [n for n in screen() if n.get("class")=="android.widget.EditText"]
+for field, text in zip(fields, ["Second","127.0.0.1","22","tester","testOnly42"]):
+    tap(field)
+    shell("input","text",text)
+    time.sleep(.6)
+    if "mInputShown=true" in shell("dumpsys","input_method"):
+        shell("input","keyevent","BACK")
+        time.sleep(.6)
+shell("input","swipe",550,1500,550,700,250)
+time.sleep(1)
+tap(next(n for n in screen() if n.get("class")=="android.widget.CheckBox"))
+tap(find("Save Session"))
+tap(next(n for n in screen() if n.get("text","").lower()=="connect"))
+find("Ctrl")
+find("● Second")
+tap(find("● 127.0.0.1"))
+find("fixture uptime OK")
+tap(find("Close"))
+find("Resume")
+tap(find("Connect"))
+find("Ctrl")
+tap(next(n for n in screen() if n.get("text","")=="AI"))
+find("fixture uptime OK")

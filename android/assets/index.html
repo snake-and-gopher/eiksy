@@ -10,10 +10,18 @@
 </head>
 <body>
 <header><strong>Eiksy</strong><span id="address">Android preview</span><button id="disconnect" hidden>Close</button></header>
+<div id="live" hidden></div>
+<small id="warning" hidden></small>
 <main id="sessions">
   <div class="eyebrow">SSH WORKSPACE</div>
   <h1>Sessions</h1>
-    <details id="settings"><summary>⚙ Settings</summary>
+  <button id="newSession" class="primary">+ New session</button>
+  <div id="profiles"></div>
+  <small id="sessionNotice" role="status"></small>
+</main>
+<main id="settings" hidden>
+  <h1>Settings</h1>
+  <h2>Terminal &amp; SSH</h2>
     <div id="zoom"><span>Terminal font (px)</span><button id="smaller" aria-label="Smaller terminal font">A−</button><output id="size"></output><button id="larger" aria-label="Larger terminal font">A+</button></div>
     <label class="check"><input id="trustNew" type="checkbox">Automatically trust new SSH host keys</label>
     <small>First connections will skip fingerprint verification. Changed keys are always rejected.</small>
@@ -34,11 +42,9 @@
       <small>The provider receives your question and any enabled diagnostic feedback.</small>
       <button id="saveAI" class="primary">Save AI settings</button>
       <small id="aiNote" role="status"></small>
-    </details>
-  <button id="newSession" class="primary">+ New session</button>
-  <div id="profiles"></div>
-  <small id="sessionNotice" role="status"></small>
+  <button id="notifications" hidden>Enable session notifications</button>
 </main>
+<nav id="bottom"><button id="homeTab" class="active">Sessions</button><button id="settingsTab">Settings</button></nav>
 <main id="login" hidden>
   <button id="back">‹ Sessions</button>
 
@@ -86,6 +92,7 @@
     </div>
   </div>
   <div id="ai" hidden>
+    <button id="clearChat" hidden>Clear chat</button>
     <div id="chat" role="log" aria-label="Eiksy chat"></div>
     <div class="bar"><textarea rows="2" id="question" aria-label="Message" placeholder="Ask Eiksy or /run uptime"></textarea>
     <button id="ask">Send</button><button id="stop" hidden>Stop</button></div>

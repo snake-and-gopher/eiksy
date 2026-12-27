@@ -20,6 +20,7 @@ fetch ecj org/eclipse/jdt/ecj/3.40.0/ecj-3.40.0 05cc22a24e7982970f63a405fc6c820b
 xt=../frontend/node_modules/@xterm
 cp ../crates/eiksy-core/src/agent/{policy.tsv,session.txt,terminal.txt} "$out/assets/"
 sed 's/^export function /function /' ../frontend/src/terminalSnapshot.js >"$out/assets/terminalSnapshot.js"
+sed 's/^export function /function /' ../frontend/src/sessionDirectory.js >"$out/assets/sessionDirectory.js"
 cp ../frontend/src/terminalPicker.css "$out/assets/"
 cp ../frontend/public/logo.png "$out/assets/"
 cp assets/* "$xt"/xterm/lib/xterm.js "$xt"/xterm/css/xterm.css "$xt"/addon-fit/lib/addon-fit.js "$out/assets/"
@@ -34,15 +35,16 @@ for dep in ssh bc; do
   zip -qd "$out/$dep.jar" 'META-INF/*' 'module-info.class'
 done
 "$tools/d8" --min-api 28 --lib "$platform" --output "$out/dex" "$out/"*.jar
-"$tools/aapt" package -f -M AndroidManifest.xml -I "$platform" -S res -A "$out/assets" -F "$out/base.apk"
-(cd "$out/dex" && zip -q ../base.apk classes*.dex)
-"$tools/zipalign" -f 4 "$out/base.apk" "$out/aligned.apk"
-if [ ! -f build/debug.jks ]; then
-  keytool -genkeypair -keystore build/debug.jks -alias preview -keyalg RSA -keysize 2048 -validity 3650 \
-    -storepass android -keypass android -dname 'CN=Eiksy Android Preview'
+package_apk() {
+  "$tools/aapt" package -f -M "$1" -I "$platform" -S res -A "$out/assets" -F "$out/base.apk"
+  (cd "$out/dex" && zip -q ../base.apk classes*.dex)
+  "$tools/zipalign" -f 4 "$out/base.apk" "$2"
+}
+package_apk AndroidManifest.xml build/aligned.apk
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  # Same application, lower version for the in-place upgrade test.
+  sed -E 's/android:versionCode="[0-9]+"/android:versionCode="1"/' AndroidManifest.xml >"$out/AndroidManifest.xml"
+  package_apk "$out/AndroidManifest.xml" build/previous-aligned.apk
+else
+  ./sign-preview.sh
 fi
-apk=build/eiksy-android-preview.apk
-"$tools/apksigner" sign --ks build/debug.jks --ks-pass pass:android --out "$apk" "$out/aligned.apk"
-"$tools/apksigner" verify --verbose "$apk"
-"$tools/zipalign" -c 4 "$apk"
-sha256sum "$apk"

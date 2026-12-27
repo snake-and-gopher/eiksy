@@ -17,7 +17,9 @@
   <div class="eyebrow">SSH WORKSPACE</div>
   <h1>Sessions</h1>
   <button id="newSession" class="primary">+ New session</button>
-  <div id="profiles"></div>
+  <input type="search" id="sessionSearch" autocomplete="off" aria-label="Search sessions" placeholder="Search sessions">
+    <small id="noMatches" role="status" hidden>No matching sessions</small>
+    <div id="profiles"></div>
   <small id="sessionNotice" role="status"></small>
 </main>
 <main id="settings" hidden>
@@ -113,5 +115,5 @@
     <button id="ask">Send</button><button id="stop" hidden>Stop</button></div>
   </div>
 </section>
-<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="terminalSnapshot.js"></script><script src="chatContext.js"></script><script src="mobile.js"></script>
+<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="terminalSnapshot.js"></script><script src="chatContext.js"></script><script src="sessionDirectory.js"></script><script src="mobile.js"></script>
 </body></html>

@@ -21,6 +21,7 @@ function boot(profile){
   };
   const ctx=vm.createContext({URL,Eiksy,document:{getElementById:get,createElement:create,querySelectorAll:()=>[]},
     window:{addEventListener(){}},requestAnimationFrame(){},cancelAnimationFrame(){}});
+  vm.runInContext(fs.readFileSync(new URL('../../frontend/src/sessionDirectory.js',import.meta.url),'utf8').replace(/^export function /gm,'function '),ctx);
   for(const file of ['chatContext.js','mobile.js'])
     vm.runInContext(fs.readFileSync(new URL('../assets/'+file,import.meta.url),'utf8'),ctx);
   get('settingsTab').onclick();

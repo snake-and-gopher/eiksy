@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, experiment/android-apk]
-    paths: ['android/**', 'crates/eiksy-core/src/agent/*.tsv', 'crates/eiksy-core/src/agent/*.txt', 'frontend/src/terminalSnapshot.js', 'frontend/src/terminalPicker.css', 'frontend/package*.json', '.github/workflows/android-preview.yml']
+    paths: ['android/**', 'crates/eiksy-core/src/agent/*.tsv', 'crates/eiksy-core/src/agent/*.txt', 'frontend/src/terminalSnapshot.js', 'frontend/src/sessionDirectory.js', 'frontend/src/terminalPicker.css', 'frontend/package*.json', '.github/workflows/android-preview.yml']
 permissions:
   contents: read
 jobs:
@@ -25,13 +25,14 @@ jobs:
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - run: javac -d "$RUNNER_TEMP" android/src/CommandPolicy.java android/tests/PolicyTest.java && java -ea -cp "$RUNNER_TEMP" com.snakeandgopher.eiksy.preview.PolicyTest
       - run: node frontend/tests/terminalSnapshot.test.mjs
+      - run: node frontend/tests/sessionDirectory.test.mjs
       - run: node android/tests/context.mjs
       - run: node --check android/assets/mobile.js && android/build.sh
-      - uses: actions/upload-artifact@v6
-        with:
-          name: eiksy-android-preview
-          path: android/build/eiksy-android-preview.apk
-          if-no-files-found: error
+      - name: Sign Android preview
+        id: sign
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: android/sign-preview.sh
       - name: Prepare Android 35 emulator
         timeout-minutes: 5
         run: |
@@ -66,7 +67,7 @@ jobs:
           adb shell settings put system screen_off_timeout 1800000
           adb shell settings put global hide_error_dialogs 1
           adb shell wm dismiss-keyguard
-          adb install android/build/eiksy-android-preview.apk
+          adb install android/build/previous.apk
       - name: Check Android launcher and WebView
         timeout-minutes: 2
         run: |
@@ -93,10 +94,16 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ssh-test"
           source "$RUNNER_TEMP/ssh-test/bin/activate"
           pip install -q paramiko==3.5.1
-          python android/tests/keyboard.py 2>test-error || {
+          UPDATE_APK=android/build/eiksy-android-preview.apk python android/tests/keyboard.py 2>test-error || {
             cat test-error
             echo "::error::$(tail -9 test-error | tr '\n' ' ' | head -c 800)"
             exit 1
           }
       - if: always()
         run: adb emu kill || true
+      - uses: actions/upload-artifact@v6
+        if: steps.sign.outputs.publish == 'true'
+        with:
+          name: eiksy-android-preview
+          path: android/build/eiksy-android-preview.apk
+          if-no-files-found: error

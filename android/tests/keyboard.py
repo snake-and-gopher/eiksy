@@ -1,4 +1,5 @@
 """Exercise the installed APK on an isolated emulator and a loopback SSH stub."""
+import os
 import re
 import socket
 import subprocess
@@ -127,10 +128,14 @@ find("Connection successful")
 tap(next(n for n in screen() if n.get("class")=="android.widget.CheckBox"))
 tap(find("Save Session"))
 find("tester@127.0.0.1:2222")
+find("Offline")
 package = "com.snakeandgopher.eiksy.preview"
 shell("am","force-stop",package)
+if os.environ.get("UPDATE_APK"):
+    subprocess.run(["adb","install","-r",os.environ["UPDATE_APK"]],check=True,timeout=60)
 shell("am","start","-W","-n",package+"/.MainActivity")
 find("tester@127.0.0.1:2222")
+find("Offline")
 tap(next(n for n in screen() if n.get("text","").lower()=="connect"))
 shell("settings","put","secure","show_ime_with_hard_keyboard",1)
 time.sleep(1)
@@ -224,6 +229,7 @@ tap(find("● 127.0.0.1"))
 find("fixture uptime OK")
 tap(find("Close"))
 find("Resume")
+find("Online")
 tap(find("Connect"))
 find("Ctrl")
 tap(next(n for n in screen() if n.get("text","")=="AI"))

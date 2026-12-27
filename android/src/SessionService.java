@@ -389,6 +389,12 @@ public final class SessionService extends Service {
         @JavascriptInterface public void setFontSize(int px){
             if(px>=8 && px<=22)getPreferences(MODE_PRIVATE).edit().putInt("font",px).apply();
         }
+        @JavascriptInterface public void favorite(String id,boolean value){
+            if(!getSharedPreferences("sessions",MODE_PRIVATE).contains(id))return;
+            SharedPreferences.Editor edit=getSharedPreferences("favorites",MODE_PRIVATE).edit();
+            if(value)edit.putBoolean(id,true);else edit.remove(id);
+            edit.apply();
+        }
         @JavascriptInterface public String profiles(){
             JSONArray result=new JSONArray();
             for(Object row:getSharedPreferences("sessions",MODE_PRIVATE).getAll().values()){
@@ -396,6 +402,7 @@ public final class SessionService extends Service {
                     JSONObject item=new JSONObject((String)row);
                     item.remove("secret");
                     item.remove("privateKey");
+                    item.put("favorite",getSharedPreferences("favorites",MODE_PRIVATE).getBoolean(item.getString("id"),false));
                     result.put(item);
                 }catch(JSONException ignored){}
             }
@@ -450,6 +457,7 @@ public final class SessionService extends Service {
             }catch(Exception e){return "";}
         }
         @JavascriptInterface public void deleteProfile(String id){
+            favorite(id,false);
             getSharedPreferences("chat",MODE_PRIVATE).edit().remove(id).apply();
             getSharedPreferences("sessions",MODE_PRIVATE).edit().remove(id).apply();
         }

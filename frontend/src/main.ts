@@ -1,3 +1,4 @@
+import {favoriteButton,sessionDirectory} from './sessionDirectory.js';
 import './terminalPicker.css';
 import {pickTerminal} from './terminalSnapshot.js';
 import { databasePanel, type DatabaseProfile } from './database';
@@ -31,6 +32,8 @@ app.innerHTML = `
       <button id="forward" title="Port forwarding" aria-label="Port forwarding">⚙</button>
       <button id="add" title="Add profile">+</button>
     </div>
+    <input type="search" id="sessionSearch" autocomplete="off" aria-label="Search sessions" placeholder="Search sessions">
+    <small id="noMatches" role="status" hidden>No matching sessions</small>
     <div id="profiles"></div>
   </div>
   <div id="db-side" hidden>
@@ -131,9 +134,29 @@ const groups=new Map<string,Workspace>();
 let serial=0;
 let lastSession:string|null=null;
 let queue=Promise.resolve();
-function renderProfiles() {
+const search=el<HTMLInputElement>('sessionSearch');
+search.oninput=()=>renderProfiles();
+const favoriteKey=(id:string)=>'favorite:'+id;
+function pinned(id:string){
+  try{return localStorage.getItem(favoriteKey(id))==='1';}catch{return false;}
+}
+function connectionState(g:Workspace){
+  if(g.loading)return 'Connecting';
+  if(g.channels.shell?.closed)return g.channels.sftp?'SFTP only':'Closed';
+  if(g.channels.shell&&g.channels.sftp)return 'Online';
+  if(g.channels.shell)return 'SSH only';
+  return g.channels.sftp?'SFTP only':'Failed';
+}
+function renderProfiles(focusId?:string) {
   const list=el('profiles');list.replaceChildren();
-  for(const p of overview.profiles) {
+  const profiles=sessionDirectory(overview.profiles,search.value,pinned);
+  el('noMatches').hidden=!!profiles.length||!search.value.trim();
+  const states=new Map<string,Set<string>>();
+  for(const g of groups.values()){
+    const labels=states.get(g.profile.id)??new Set<string>();
+    labels.add(connectionState(g));states.set(g.profile.id,labels);
+  }
+  for(const p of profiles) {
     const b=button(p.name,()=>{currentProfile=p;showProfile(p);});
     b.title='Double-click to connect · '+p.username+'@'+p.host+':'+p.port;
     b.ondblclick=()=>startSession(p,'shell');
@@ -141,7 +164,21 @@ function renderProfiles() {
     const small=document.createElement('small');
     small.textContent=p.username+'@'+p.host+':'+p.port;
     b.append(small);b.className='profile';
-    list.append(b);
+    for(const label of states.get(p.id)??['Offline']){
+      const badge=document.createElement('small');
+      badge.dataset.state=label;badge.textContent=label;b.append(badge);
+    }
+    const star=favoriteButton(p.name,pinned(p.id),value=>{
+      try{
+        if(value)localStorage.setItem(favoriteKey(p.id),'1');
+        else localStorage.removeItem(favoriteKey(p.id));
+      }catch{status('Could not save favorite.');return;}
+      renderProfiles(p.id);
+    });
+    const row=document.createElement('div');row.className='session-row';
+    row.append(b,star);list.append(row);
+    if(focusId===p.id)star.focus();
+
   }
 }
 
@@ -314,6 +351,7 @@ function selectView(id:string|null) {
 
 async function closeGroup(g:Workspace){
   if(!groups.delete(g.key))return;
+  renderProfiles();
   g.agent?.remove();
   const channels=Object.values(g.channels);
   for(const tab of channels){
@@ -333,7 +371,8 @@ function renderTabs(){
   for(const g of groups.values()){
     const wrap=document.createElement('div');wrap.className='tab';
     const open=button(g.profile.name,()=>selectView(g.key));
-    open.title=g.profile.username+'@'+g.profile.host;
+    open.dataset.state=connectionState(g);
+    open.title=g.profile.username+'@'+g.profile.host+' · '+open.dataset.state;
     if(selected===g.key)open.className='active';
     const close=button('×',()=>closeGroup(g));
     close.title='Close '+g.profile.name+' and its forwards';
@@ -350,7 +389,7 @@ function renderTabs(){
     const p=currentProfile;
     actions.append(button('Edit',()=>editProfile(p)),button('Authentication',()=>authProfile(p)),button('Delete',async()=>{
       if(!confirm('Delete this profile?'))return;
-      await invoke('profile_remove',{id:p.id});currentProfile=null;await refresh();showProfile(null);
+      await invoke('profile_remove',{id:p.id});if(pinned(p.id))localStorage.removeItem(favoriteKey(p.id));currentProfile=null;await refresh();showProfile(null);
     }));
   }
   const sub=el('tools');sub.replaceChildren();sub.hidden=!current;
@@ -375,7 +414,7 @@ function startSession(profile:Profile,mode:Mode){
 // Serialize trust prompts because the native workspace holds one pending host key.
 function schedule(g:Workspace,first:Mode){
   if(g.loading)return;
-  g.loading=true;g.errors={};selectView(g.key);
+  g.loading=true;g.errors={};renderProfiles();selectView(g.key);
   queue=queue.then(async()=>{
     for(const mode of [first,first==='shell'?'sftp':'shell'] as Mode[]){
       if(!groups.has(g.key)||g.channels[mode])continue;
@@ -395,8 +434,8 @@ function schedule(g:Workspace,first:Mode){
       if(selected===g.key)selectView(g.key);
     }
   }).catch(report).finally(()=>{
-    g.loading=false;
-    if(selected===g.key)selectView(g.key);
+    g.loading=false;renderProfiles();
+    if(selected===g.key)selectView(g.key);else renderTabs();
   });
 }
 
@@ -498,7 +537,7 @@ function openShell(tab:Tab) {
     for(const event of await invoke<ShellEvent[]>('shell_poll',{id:tab.id})) {
       if(event.kind==='output'&&event.bytes)terminal.write(new Uint8Array(event.bytes));
       if(event.kind==='notice')terminal.writeln('\r\n['+event.text+']');
-      if(event.kind==='closed'){terminal.writeln('\r\n[Connection closed '+(event.error??event.status??'')+']');tab.closed=true;window.clearInterval(timer);}
+      if(event.kind==='closed'){terminal.writeln('\r\n[Connection closed '+(event.error??event.status??'')+']');tab.closed=true;window.clearInterval(timer);renderProfiles();renderTabs();}
     }
   }catch(error){report(error);}finally{tab.polling=false;}},100);
   tab.cleanup=()=>{observer.disconnect();window.clearInterval(timer);};

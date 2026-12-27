@@ -610,6 +610,26 @@ async fn ai_reset(state: State<'_, Shared>, session: Option<String>) -> Result<(
     .await
 }
 
+#[tauri::command]
+fn open_project() -> std::result::Result<(), String> {
+    const PROJECT: &str = "https://github.com/snake-and-gopher/eiksy";
+    #[cfg(target_os = "windows")]
+    let mut browser = {
+        let mut command = std::process::Command::new("rundll32.exe");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut browser = std::process::Command::new("open");
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut browser = std::process::Command::new("xdg-open");
+    let mut child = browser.arg(PROJECT).spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 fn main() {
     let app = match AppWorkspace::open() {
         Ok(app) => app,
@@ -622,6 +642,7 @@ fn main() {
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(desktop)))
         .invoke_handler(tauri::generate_handler![
+            open_project,
             database::execute_database,
             database::database_profiles,
             database::database_save,

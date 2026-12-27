@@ -102,7 +102,14 @@ function edit(p={},connecting=false){
   }
   if(!connecting||!$('submit').disabled)$('notice').textContent=saved===null?'Cannot unlock saved credentials. Enter them again.':'';
 }
+$('about').onclick=()=>{
+  $('version').textContent='Android · '+Eiksy.version();
+  $('aboutDialog').showModal();
+};
+$('closeAbout').onclick=()=>$('aboutDialog').close();
+$('project').onclick=()=>Eiksy.openProject();
 function goBack(){
+  if($('aboutDialog').open){$('aboutDialog').close();return true;}
   const picker=document.querySelector('dialog.terminal-picker[open]');
   if(picker){picker.close();return true;}
   if(!$('settings').hidden){mainTab(false);return true;}
@@ -530,7 +537,7 @@ function receive(event,value){
       $('session').hidden=$('disconnect').hidden=false;
       $('address').textContent=value;
       tab('terminal');
-      term=new Terminal({fontSize:font,scrollback:1500,cursorBlink:true,theme:{background:'#0a1118',foreground:'#dfebf4'}});
+      term=new Terminal({fontSize:font,scrollback:1500,cursorBlink:true,theme:{cursor:'#f2c55c',background:'#080808',foreground:'#f4f1ea'}});
       fit=new FitAddon.FitAddon();
       term.loadAddon(fit);
       term.open($('screen'));

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="frontend/public/logo.png" alt="Eiksy" width="320">
+</p>
+
 # Eiksy — Think. Connect. Operate.
 
 Eiksy is a Rust-native SSH/SFTP workspace with a desktop AI chat and explicitly approved session-agent operations. The terminal-first client and Tauri desktop share the same Rust application services. No legacy Go runtime or data migration is required.

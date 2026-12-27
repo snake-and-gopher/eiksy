@@ -21,6 +21,7 @@ xt=../frontend/node_modules/@xterm
 cp ../crates/eiksy-core/src/agent/{policy.tsv,session.txt,terminal.txt} "$out/assets/"
 sed 's/^export function /function /' ../frontend/src/terminalSnapshot.js >"$out/assets/terminalSnapshot.js"
 cp ../frontend/src/terminalPicker.css "$out/assets/"
+cp ../frontend/public/logo.png "$out/assets/"
 cp assets/* "$xt"/xterm/lib/xterm.js "$xt"/xterm/css/xterm.css "$xt"/addon-fit/lib/addon-fit.js "$out/assets/"
 cp "$xt/xterm/LICENSE" "$out/assets/xterm-license.txt"
 cp "$xt/addon-fit/LICENSE" "$out/assets/fit-license.txt"

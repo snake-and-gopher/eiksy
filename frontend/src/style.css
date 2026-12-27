@@ -100,3 +100,13 @@ dialog.db-review{width:min(720px,90vw)}
 :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 nav button.active,#tabs button.active{color:var(--gold);box-shadow:inset 0 -3px var(--gold)}
 .about-logo{background:#fff8e8;border-radius:12px;padding:6px;display:block;width:min(100%,320px);height:auto;max-height:23vh;object-fit:contain;margin:0 auto 16px}
+#sessionSearch{width:100%;min-width:0;padding:9px}
+.session-row{display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:4px;flex:none}
+.session-row .favorite{padding:0}
+[data-state="Failed"]::before,[data-state="Closed"]::before{color:#ff9487}
+[data-state="SSH only"]::before,[data-state="SFTP only"]::before{color:#ffb668}
+.favorite{font-size:22px;background:transparent;color:#bcb7ac}
+.favorite[aria-pressed=true]{color:var(--gold)}
+[data-state]::before{content:"●";margin-right:6px;color:#aaa}
+[data-state="Online"]::before{color:#64d99a}
+[data-state="Connecting"]::before{color:var(--gold)}

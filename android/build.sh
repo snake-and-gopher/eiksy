@@ -20,6 +20,7 @@ fetch ecj org/eclipse/jdt/ecj/3.40.0/ecj-3.40.0 05cc22a24e7982970f63a405fc6c820b
 xt=../frontend/node_modules/@xterm
 cp ../crates/eiksy-core/src/agent/{policy.tsv,session.txt,terminal.txt} "$out/assets/"
 sed 's/^export function /function /' ../frontend/src/terminalSnapshot.js >"$out/assets/terminalSnapshot.js"
+sed 's/^export function /function /' ../frontend/src/sessionDirectory.js >"$out/assets/sessionDirectory.js"
 cp ../frontend/src/terminalPicker.css "$out/assets/"
 cp ../frontend/public/logo.png "$out/assets/"
 cp assets/* "$xt"/xterm/lib/xterm.js "$xt"/xterm/css/xterm.css "$xt"/addon-fit/lib/addon-fit.js "$out/assets/"

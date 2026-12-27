@@ -19,6 +19,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --prefix frontend
       - run: npm run build --prefix frontend
+      - run: node frontend/tests/sessionDirectory.test.mjs
       - name: Verify Rust-only source tree
         shell: bash
         run: |

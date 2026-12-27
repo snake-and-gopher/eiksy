@@ -51,6 +51,15 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Run Rust tests
         run: cargo test --workspace
+      - name: Verify Linux keyring compatibility on an isolated session bus
+        run: |
+          sudo apt-get install --yes gnome-keyring libsecret-tools dbus-daemon
+          dbus-run-session -- bash -eu <<'EOF'
+          export XDG_DATA_HOME="$(mktemp -d)" XDG_RUNTIME_DIR="$(mktemp -d)"
+          printf test | gnome-keyring-daemon --unlock --components=secrets
+          printf legacy-fixture | secret-tool store --label=fixture service eiksy-test-only-keyring username secure-storage-master-key-v1 target default application rust-keyring
+          cargo test -p eiksy-core --lib linux_legacy_secret_service -- --ignored
+          EOF
   rust-windows:
     name: Windows Rust workspace and SSPI checks
     runs-on: windows-latest

@@ -87,3 +87,10 @@ button.file-row{height:41px;border-bottom:1px solid #202c38}
 dialog.db-review{width:min(720px,90vw)}
 .db-review pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:54vh;overflow:auto}
 .db-review form{text-align:right}
+.database [data-db=helper-toggle]{color:#80ddc3;white-space:nowrap}
+.database [data-db=helper-toggle][aria-expanded=true]{background:#173535;border-color:#54bfaa}
+.database [data-db=helper]{padding:14px 14px 6px;margin-bottom:14px;border:1px solid #354958;border-radius:8px;background:#18242f}
+.database [data-db=helper] .db-line{flex-wrap:wrap}
+.database [data-db=helper-context]{overflow-wrap:anywhere}
+.database [data-db=suggestion]{border-top:1px solid #354958;padding-top:12px;margin-top:12px}
+.database [data-db=proposal]{color:#a4eedc}

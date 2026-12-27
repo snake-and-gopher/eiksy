@@ -42,6 +42,8 @@ For MongoDB, run one command at a time, for example:
 
 Results show up to 500 rows or 4 MiB per result set. MongoDB cursor output shows the first batch. Use filters, projections and pagination for larger results.
 
+Use **AI query builder** in **Execute** to describe a read-only query. Optionally select a table in Tree for schema context. Review the data before sending, then insert or discard the suggestion. Only **Run** executes the query after confirmation.
+
 Unlock the vault and configure AI to use **Draft query** or **Analyze**. Drafting shares the selected object's name and columns. Analysis shares up to 20 rows of the last result set. Both show the question and context before sending to the configured provider (32 KiB context limit). Review for sensitive data. Database AI has no execution tools or chat history. Treat every suggestion as untrusted and check it before running.
 
 ## Build and test

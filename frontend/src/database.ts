@@ -73,6 +73,26 @@ export function databasePanel(invoke:Invoke,profile:DatabaseProfile,settings:(ai
         </div>
         <div class="db-content">
           <div data-db="execute">
+            <div class="db-line">
+              <button data-db="helper-toggle" aria-expanded="false">✦ AI query builder</button>
+              <small>Describe what you want to find</small>
+            </div>
+            <div data-db="helper" hidden>
+              <textarea data-db="description" rows="3" aria-label="Query description" placeholder="e.g. Compare revenue and average order value by city"></textarea>
+              <div class="db-line">
+                <button data-db="generate">Suggest query</button>
+                <small data-db="helper-context"></small>
+              </div>
+              <div data-db="suggestion" hidden>
+                <strong>AI suggestion</strong>
+                <pre data-db="proposal"></pre>
+                <div class="db-line">
+                  <button data-db="apply">Replace editor contents</button>
+                  <button data-db="discard">Discard</button>
+                </div>
+              </div>
+              <div data-db="helper-status" role="status"></div>
+            </div>
             <textarea data-db="query" rows="8" spellcheck="false" aria-label="Query"></textarea>
             <div class="db-line"><button data-db="run">Run</button><span>New connection per run · closing does not cancel a query</span></div>
             <div data-db="results"></div>
@@ -108,18 +128,41 @@ export function databasePanel(invoke:Invoke,profile:DatabaseProfile,settings:(ai
   const tree=get('tree'), results=get('results'), answer=get('answer'), status=get('status');
   let selected:Relation|undefined;
   let last:Grid|undefined;
+  const description=get<HTMLTextAreaElement>('description');
+  const helper=get('helper'), proposal=get('proposal'), suggestion=get('suggestion');
+  function toggleHelper(open:boolean){
+    helper.hidden=!open;
+    get('helper-toggle').setAttribute('aria-expanded',String(open));
+    if(open)description.focus();
+  }
+  get('helper-toggle').onclick=()=>toggleHelper(helper.hidden);
+  function discard(){
+    suggestion.hidden=true;
+    proposal.textContent='';
+  }
+  description.oninput=discard;
+  get('discard').onclick=discard;
+  get('apply').onclick=()=>{
+    query.value=proposal.textContent??'';
+    discard();
+    toggleHelper(false);
+    query.focus();
+  };
   function contextLabel(){
+    get('helper-context').textContent=selected
+      ?engine+' · '+selected.schema+'.'+selected.name
+      :engine+' · No table selected. Include names in your description.';
     get('context').textContent=(selected?selected.schema+'.'+selected.name:'Choose a table or collection')+
       ' · '+(last?last.rows.length+' rows in the last result':'Run a query in Execute to analyze results');
   }
   contextLabel();
-  function action(id:string,fn:()=>Promise<void>){
+  function action(id:string,fn:()=>Promise<void>,feedback=status){
     get(id).onclick=async()=>{
       const controls=panel.querySelectorAll<HTMLInputElement>('button:not(.db-tools button),input,select,textarea');
       controls.forEach(c=>c.disabled=true);
-      status.textContent='Working…';
-      try{await fn();status.textContent='';}
-      catch(error){status.textContent=String(error);}
+      feedback.textContent='Working…';
+      try{await fn();feedback.textContent='';}
+      catch(error){feedback.textContent=String(error);}
       finally{controls.forEach(c=>c.disabled=false);}
     };
   }
@@ -128,7 +171,7 @@ export function databasePanel(invoke:Invoke,profile:DatabaseProfile,settings:(ai
   }
   action('load',async()=>{
     const [grid]=await execute(null);
-    selected=undefined;contextLabel();
+    selected=undefined;discard();contextLabel();
     tree.replaceChildren();
     const groups=new Map<string,HTMLDetailsElement>();
     let current:Relation|undefined;
@@ -157,7 +200,7 @@ export function databasePanel(invoke:Invoke,profile:DatabaseProfile,settings:(ai
           tree.querySelectorAll('.active').forEach(b=>b.classList.remove('active'));
           button.classList.add('active');
           list.hidden=!list.hidden;
-          selected=item;contextLabel();
+          selected=item;discard();contextLabel();
           if(!get('execute').hidden)query.value=preview(engine,item);
         };
         group.append(button,columns);
@@ -181,15 +224,29 @@ export function databasePanel(invoke:Invoke,profile:DatabaseProfile,settings:(ai
     last=grids.at(-1);contextLabel();
     results.append(...grids.map(renderGrid));
   });
+  async function requestAI(prompt:string,context:string,analyze:boolean){
+    if(new TextEncoder().encode(context).length>32768)throw Error('Context exceeds 32 KiB. Narrow your query or selection.');
+    const preview=[engine,prompt,context].filter(Boolean).join('\n\n');
+    if(!await review('Send to your AI provider?',preview,'Send'))return;
+    return invoke<string>('ask_database',{engine,question:prompt,context,analyze});
+  }
+  action('generate',async()=>{
+    const prompt=description.value.trim();
+    if(!prompt)throw Error('Describe what you want to find first.');
+    const reply=await requestAI(prompt,selected?JSON.stringify(selected):'',false);
+    if(!reply)return;
+    proposal.textContent=reply;
+    suggestion.hidden=false;
+    get('apply').textContent=query.value?'Replace editor contents':'Insert into editor';
+  },get('helper-status'));
   async function ask(analyze:boolean){
     if(!question.value.trim())throw Error('Enter a question first.');
     if(analyze&&!last)throw Error('Run a query first.');
     if(!analyze&&!selected)throw Error('Select a table or collection first.');
     const context=JSON.stringify(analyze&&last?{columns:last.columns,rows:last.rows.slice(0,20),affected:last.affected,
       truncated:last.truncated||last.rows.length>20}:selected);
-    if(new TextEncoder().encode(context).length>32768)throw Error('Context exceeds 32 KiB. Narrow your query or selection.');
-    if(!await review('Send to your AI provider?',question.value+'\n\n'+context,'Send'))return;
-    const reply=await invoke<string>('ask_database',{engine,question:question.value,context,analyze});
+    const reply=await requestAI(question.value,context,analyze);
+    if(!reply)return;
     answer.textContent=reply;
     if(!panel.isConnected||panel.closest('[hidden]'))return;
     if(!analyze&&await review('Review AI suggestion before running',reply,'Copy to editor')){query.value=reply;switchTo(false);}

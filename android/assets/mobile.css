@@ -103,3 +103,4 @@ header strong{color:var(--gold)}
 #aboutDialog::backdrop{background:#000000ba}
 #closeAbout{width:100%}
 #bottom button.active,nav button.active{box-shadow:inset 0 -3px var(--gold)}
+.about-logo{background:#fff8e8;border-radius:12px;padding:6px;display:block;width:min(100%,320px);height:auto;max-height:23vh;object-fit:contain;margin:0 auto 16px}

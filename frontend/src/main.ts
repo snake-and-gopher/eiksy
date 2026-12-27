@@ -77,6 +77,8 @@ function modal(title:string):HTMLDialogElement {
 }
 el('about').onclick=async()=>{
   const dialog=modal('About Eiksy');
+  const logo=new Image();
+  logo.className='about-logo';logo.alt='';logo.src='/logo.png';
   const version=document.createElement('p');
   const credit=document.createElement('p');
   credit.textContent='© 2026 Oleg Burenkov · Apache License 2.0';
@@ -87,7 +89,7 @@ el('about').onclick=async()=>{
     try { await invoke('open_project'); }
     catch { error.textContent='Open https://github.com/snake-and-gopher/eiksy in your browser.'; }
   }),button('Close',()=>dialog.close()));
-  dialog.append(version,credit,error,footer);
+  dialog.append(logo,version,credit,error,footer);
   version.textContent='Desktop · '+await invoke<string>('plugin:app|version').catch(()=> 'Version unavailable');
 };
 function modalButtons(dialog:HTMLDialogElement,label:string,action:()=>Promise<void>) {

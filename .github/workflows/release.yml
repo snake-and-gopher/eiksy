@@ -5,12 +5,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag (vX.Y.Z)
+        description: Release version (vX.Y.Z). Manual runs prepare a draft from the selected ref.
         required: true
         type: string
 permissions:
   contents: read
 jobs:
+  android:
+    uses: ./.github/workflows/android-preview.yml
+    secrets:
+      ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
   build:
     name: Build ${{ matrix.platform }}
     strategy:
@@ -29,7 +33,10 @@ jobs:
         run: '[[ "$EIKSY_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ github.sha }}
+      - name: Set desktop About version
+        shell: bash
+        run: echo "TAURI_CONFIG={\"version\":\"${EIKSY_VERSION#v}\"}" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -61,17 +68,40 @@ jobs:
           path: release-assets/*
           if-no-files-found: error
   publish:
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          generate_release_notes: true
-          files: release-assets/*
+      - name: Verify complete bundle and generate checksums
+        working-directory: release-assets
+        run: |
+          for file in eiksy-linux-amd64 eiksy-cli-linux-amd64 eiksy-windows-amd64.exe eiksy-cli-windows-amd64.exe eiksy-android-preview.apk; do
+            test -s "$file"
+          done
+          sha256sum eiksy-* > SHA256SUMS
+      - name: Create release
+        run: |
+          options=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            options+=(--draft --target "$GITHUB_SHA")
+          else
+            options+=(--verify-tag)
+          fi
+          if [[ -f "docs/releases/$VERSION.md" ]]; then
+            options+=(--notes-file "docs/releases/$VERSION.md")
+          else
+            options+=(--generate-notes)
+          fi
+          gh release create "$VERSION" --title "$VERSION" "${options[@]}" release-assets/*

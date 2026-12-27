@@ -1,5 +1,9 @@
 name: Android preview
 on:
+  workflow_call:
+    secrets:
+      ANDROID_DEBUG_KEYSTORE_BASE64:
+        required: true
   workflow_dispatch:
   push:
     branches: [main, experiment/android-apk]

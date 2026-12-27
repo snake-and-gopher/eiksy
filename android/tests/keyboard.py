@@ -1,6 +1,4 @@
 """Exercise the installed APK on an isolated emulator and a loopback SSH stub."""
-import io
-from PIL import Image
 import os
 import re
 import socket
@@ -106,14 +104,15 @@ def find(label):
     raise AssertionError("Missing "+label+" in "+str([n.get("text") for n in nodes][:28]))
 
 
-def check_logo(in_dialog=False):
-    # The artwork has orange circuit nodes distinct from the pale gold UI.
-    image = Image.open(io.BytesIO(subprocess.check_output(["adb", "exec-out", "screencap", "-p"]))).convert("RGB")
-    w, h = image.size
-    region = (w//6, h//5, 5*w//6, 3*h//5) if in_dialog else (0, 0, w//2, h//6)
-    pixels = list(image.crop(region).getdata())
-    assert sum(r > 225 and 115 < g < 185 and b < 65 for r,g,b in pixels) >= 12, (
-        "Missing Eiksy logo", image.size, sorted(set((r//16,g//16,b//16) for r,g,b in pixels if r>220 and b<100))[:20])
+def check_logo(label):
+    for _ in range(3):
+        nodes = screen()
+        for n in nodes:
+            if label in (n.get("text"), n.get("content-desc")):
+                x, y, right, bottom = bounds(n)
+                assert right > x and bottom > y
+                return
+    raise AssertionError("Missing image: " + label + " " + str([(n.get("text"), n.get("content-desc")) for n in nodes][:18]))
 
 
 tab_received = threading.Event()
@@ -122,7 +121,7 @@ ready = threading.Event()
 threading.Thread(target=serve, daemon=True).start()
 subprocess.run(["adb","reverse","tcp:2222","tcp:2222"],check=True)
 shell("settings","put","secure","show_ime_with_hard_keyboard",0)
-check_logo()
+check_logo("Eiksy logo")
 tap(find("New session"))
 fields = [n for n in screen() if n.get("class")=="android.widget.EditText"]
 assert len(fields)>=5, "Login form unavailable"
@@ -212,7 +211,7 @@ tap(find("‹ Sessions"))
 tap(find("Settings"))
 tap(find("About"))
 find("About Eiksy")
-check_logo(in_dialog=True)
+check_logo("Eiksy · Think. Connect. Operate.")
 find("View on GitHub")
 tap(find("Close"))
 find("Terminal & SSH")

@@ -1,0 +1,7 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="rectangle">
+        <solid android:color="#fff8e8"/>
+        <corners android:radius="12dp"/>
+    </shape></item>
+    <item android:drawable="@drawable/brand"/>
+</layer-list>

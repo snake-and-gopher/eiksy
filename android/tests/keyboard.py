@@ -211,6 +211,8 @@ tap(find("‹ Sessions"))
 tap(find("Settings"))
 tap(find("About"))
 find("About Eiksy")
+if os.environ.get("EIKSY_VERSION"):
+    find(os.environ["EIKSY_VERSION"])
 check_logo("Eiksy · Think. Connect. Operate.")
 find("View on GitHub")
 tap(find("Close"))

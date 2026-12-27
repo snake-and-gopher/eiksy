@@ -48,3 +48,11 @@ Use **Attach terminal text** inside a session chat to inspect recent commands. P
 ### Branding
 
 The Android build uses the [launcher mark](../frontend/public/icon.png) and [logo](../frontend/public/logo.png) from the checked-out GitHub revision. Changes to either file on main trigger a preview build. Install the new APK to refresh the artwork. The app needs no GitHub access at runtime.
+
+### Version numbers
+
+Starting with the next release after v0.1.14, Android, desktop and CLI display the release tag without its leading `v`. The published v0.1.14 APK still reports `0.8.5-preview`.
+
+Pull requests build all three clients in the same GitHub Actions workflow. Run 428 produces `0.0.0-ci.428`. Standalone preview builds use their own workflow run number. Reruns keep the same display version. Local Android builds default to `0.0.0-local`.
+
+Android uses a separate numeric `versionCode` based on build time in seconds since 2020 UTC. This keeps new APKs installable over the old preview (code 16) even when the displayed version decreases. The signing certificate must also match.

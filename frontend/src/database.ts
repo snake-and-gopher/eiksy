@@ -53,33 +53,54 @@ function review(title:string, content:string, label:string){
 
 export type DatabaseProfile={id:string,name:string,engine:string,tls:boolean,jump:string|null};
 
-export function databasePanel(invoke:Invoke,profile:DatabaseProfile,showExecute:()=>void){
+export function databasePanel(invoke:Invoke,profile:DatabaseProfile,settings:(ai:boolean)=>void){
   const panel=document.createElement('section');
   panel.className='database';
   panel.innerHTML=`
     <div class="db-layout">
-      <div class="db-browser">
-        <button data-db="load">Reload tree</button>
+      <section class="db-browser" aria-label="Database tree">
+        <div class="db-tree-head">
+          <strong>Tree</strong>
+          <button data-db="load" title="Reload tree" aria-label="Reload tree">↻</button>
+        </div>
         <div data-db="tree"></div>
-      </div>
+      </section>
       <div class="db-work">
-        <div data-db="execute">
-          <textarea data-db="query" rows="8" spellcheck="false" aria-label="Query"></textarea>
-          <div class="db-line"><button data-db="run">Run</button><span>New connection per run · closing does not cancel a query</span></div>
-          <div data-db="results"></div>
+        <div class="db-tools">
+          <button data-db="execute-tab">Execute</button>
+          <button data-db="ai-tab">AI</button>
+          <button data-db="settings">⚙</button>
         </div>
-        <div data-db="ai" hidden>
-          <h2>Database AI</h2>
-          <p data-db="context"></p>
-          <textarea data-db="question" rows="4" placeholder="Ask about the selected table or the last result" aria-label="Question"></textarea>
-          <div class="db-line"><button data-db="draft">Draft query</button><button data-db="analyze">Analyze</button></div>
-          <small>Review before sending. Draft shares the selected name and columns. Analyze shares up to 20 rows of the last result.</small>
-          <pre data-db="answer"></pre>
+        <div class="db-content">
+          <div data-db="execute">
+            <textarea data-db="query" rows="8" spellcheck="false" aria-label="Query"></textarea>
+            <div class="db-line"><button data-db="run">Run</button><span>New connection per run · closing does not cancel a query</span></div>
+            <div data-db="results"></div>
+          </div>
+          <div data-db="ai" hidden>
+            <h2>Database AI</h2>
+            <p data-db="context"></p>
+            <textarea data-db="question" rows="4" placeholder="Ask about the selected table or the last result" aria-label="Question"></textarea>
+            <div class="db-line"><button data-db="draft">Draft query</button><button data-db="analyze">Analyze</button></div>
+            <small>Review before sending. Draft shares the selected name and columns. Analyze shares up to 20 rows of the last result.</small>
+            <pre data-db="answer"></pre>
+          </div>
+          <div data-db="status" role="status"></div>
         </div>
-        <div data-db="status" role="status"></div>
       </div>
     </div>`;
   const get=<T extends HTMLElement=HTMLElement>(key:string)=>panel.querySelector<T>('[data-db="'+key+'"]')!;
+  function switchTo(ai:boolean){
+    get('execute').hidden=ai;
+    get('ai').hidden=!ai;
+    get('execute-tab').classList.toggle('active',!ai);
+    get('ai-tab').classList.toggle('active',ai);
+    get('settings').title=ai?'AI settings':'Database settings';
+  }
+  get('execute-tab').onclick=()=>switchTo(false);
+  get('ai-tab').onclick=()=>switchTo(true);
+  get('settings').onclick=()=>settings(get('execute').hidden);
+  switchTo(false);
   const engine=profile.engine;
   const query=get<HTMLTextAreaElement>('query');
   query.placeholder=engine==='MongoDB'?'MongoDB command in Extended JSON':'Enter SQL';
@@ -94,7 +115,7 @@ export function databasePanel(invoke:Invoke,profile:DatabaseProfile,showExecute:
   contextLabel();
   function action(id:string,fn:()=>Promise<void>){
     get(id).onclick=async()=>{
-      const controls=panel.querySelectorAll<HTMLInputElement>('button,input,select,textarea');
+      const controls=panel.querySelectorAll<HTMLInputElement>('button:not(.db-tools button),input,select,textarea');
       controls.forEach(c=>c.disabled=true);
       status.textContent='Working…';
       try{await fn();status.textContent='';}
@@ -171,12 +192,9 @@ export function databasePanel(invoke:Invoke,profile:DatabaseProfile,showExecute:
     const reply=await invoke<string>('ask_database',{engine,question:question.value,context,analyze});
     answer.textContent=reply;
     if(!panel.isConnected||panel.closest('[hidden]'))return;
-    if(!analyze&&await review('Review AI suggestion before running',reply,'Copy to editor')){query.value=reply;showExecute();}
+    if(!analyze&&await review('Review AI suggestion before running',reply,'Copy to editor')){query.value=reply;switchTo(false);}
   }
   action('draft',()=>ask(false));
   action('analyze',()=>ask(true));
-  return {panel,load:()=>get('load').click(),switchTo(ai:boolean){
-    get('execute').hidden=ai;
-    get('ai').hidden=!ai;
-  }};
+  return {panel,load:()=>get('load').click()};
 }

@@ -125,7 +125,7 @@ function renderProfiles() {
   }
 }
 
-type DatabaseTab=ReturnType<typeof databasePanel>&{profile:DatabaseProfile,ai:boolean};
+type DatabaseTab=ReturnType<typeof databasePanel>&{profile:DatabaseProfile};
 const databases=new Map<string,DatabaseTab>();
 let dbId='';
 let dbProfiles:DatabaseProfile[]=[];
@@ -181,12 +181,11 @@ function openDatabase(profile:DatabaseProfile){
   dbId=profile.id;
   const fresh=!databases.has(dbId);
   if(fresh){
-    const panel=databasePanel(invoke,profile,()=>{
-      const tab=databases.get(profile.id);
-      if(tab)tab.ai=false;
-      if(selected==='db')renderDatabaseTabs();
+    const panel=databasePanel(invoke,profile,ai=>{
+      if(ai)void aiSettings().catch(report);
+      else editDatabase(profile);
     });
-    databases.set(dbId,{...panel,profile,ai:false});
+    databases.set(dbId,{...panel,profile});
   }
   selectView('db');
   if(fresh)databases.get(dbId)?.load();
@@ -216,7 +215,7 @@ function renderDatabaseTabs(){
     wrap.append(open,close);root.append(wrap);
   }
   const active=databases.get(dbId);
-  tools.hidden=!active;
+  tools.hidden=true;
   if(!active){
     root.textContent='Databases';
     const welcome=document.createElement('div');welcome.className='welcome';
@@ -238,14 +237,7 @@ function renderDatabaseTabs(){
       closeDatabase(p.id);await refreshDatabases();
     });
   }));
-  for(const ai of [false,true]){
-    const b=button(ai?'AI':'Execute',()=>{active.ai=ai;renderDatabaseTabs();});
-    b.classList.toggle('active',active.ai===ai);tools.append(b);
-  }
-  const gear=button('⚙',()=>active.ai?aiSettings():editDatabase(p));
-  gear.title=active.ai?'AI settings':'Database settings';tools.append(gear);
   view.append(active.panel);
-  active.switchTo(active.ai);
 }
 
 function selectView(id:string|null) {

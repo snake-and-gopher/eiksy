@@ -15,6 +15,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - run: node scripts/build-version.test.mjs && node scripts/build-version.mjs
       - run: npm ci --prefix frontend
       - run: npm run build --prefix frontend
       - run: cargo build -p eiksy-desktop -p eiksy-cli

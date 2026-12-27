@@ -1,13 +1,17 @@
 name: Android preview
 on:
   workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        default: ''
     secrets:
       ANDROID_DEBUG_KEYSTORE_BASE64:
-        required: true
+        required: false
   workflow_dispatch:
   push:
     branches: [main, experiment/android-apk]
-    paths: ['android/**', 'crates/eiksy-core/src/agent/*.tsv', 'crates/eiksy-core/src/agent/*.txt', 'frontend/src/terminalSnapshot.js', 'frontend/src/sessionDirectory.js', 'frontend/public/logo.png', 'frontend/public/icon.png', 'frontend/src/terminalPicker.css', 'frontend/package*.json', '.github/workflows/android-preview.yml']
+    paths: ['scripts/build-version.mjs', 'android/**', 'crates/eiksy-core/src/agent/*.tsv', 'crates/eiksy-core/src/agent/*.txt', 'frontend/src/terminalSnapshot.js', 'frontend/src/sessionDirectory.js', 'frontend/public/logo.png', 'frontend/public/icon.png', 'frontend/src/terminalPicker.css', 'frontend/package*.json', '.github/workflows/android-preview.yml']
 permissions:
   contents: read
 jobs:
@@ -23,6 +27,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
+      - run: node scripts/build-version.test.mjs && node scripts/build-version.mjs
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
       - run: npm ci --prefix frontend
       - run: echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
       - run: echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"

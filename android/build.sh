@@ -42,10 +42,22 @@ package_apk() {
   (cd "$out/dex" && zip -q ../base.apk classes*.dex)
   "$tools/zipalign" -f 4 "$out/base.apk" "$2"
 }
-package_apk AndroidManifest.xml build/aligned.apk
+# Workflow counters are per workflow. Use seconds since 2020 for the
+# install order across pull requests, manual previews and releases.
+version=${EIKSY_VERSION:-0.0.0-local}
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-local|-ci\.[0-9]+)?$ ]] || exit 1
+code=$(( $(date +%s) - 1577836800 ))
+(( code > 16 && code <= 2100000000 )) || exit 1
+sed -e "s/android:versionCode=\"1\"/android:versionCode=\"$code\"/" \
+    -e "s/android:versionName=\"0.0.0-local\"/android:versionName=\"$version\"/" \
+    AndroidManifest.xml >"$out/AndroidManifest.xml"
+package_apk "$out/AndroidManifest.xml" build/aligned.apk
+badging=$("$tools/aapt" dump badging build/aligned.apk)
+[[ "$badging" == *"versionCode='$code' versionName='$version'"* ]] || exit 1
+echo "Android $version ($code)"
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   # Same application, lower version for the in-place upgrade test.
-  sed -E 's/android:versionCode="[0-9]+"/android:versionCode="1"/' AndroidManifest.xml >"$out/AndroidManifest.xml"
+  sed -E 's/android:versionCode="[0-9]+"/android:versionCode="16"/' AndroidManifest.xml >"$out/AndroidManifest.xml"
   package_apk "$out/AndroidManifest.xml" build/previous-aligned.apk
 else
   ./sign-preview.sh

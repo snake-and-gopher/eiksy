@@ -22,6 +22,9 @@ const MAX_STORE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_SECRET_BYTES: usize = 1024 * 1024;
 const KEY_LEN: usize = 32;
 const AAD: &[u8] = b"EIKSYSEC\x01";
+#[cfg(test)]
+const KEYRING_SERVICE: &str = "eiksy-test-only-keyring";
+#[cfg(not(test))]
 const KEYRING_SERVICE: &str = "com.snakeandgopher.eiksy.rust";
 const KEYRING_ACCOUNT: &str = "secure-storage-master-key-v1";
 const STORE_FILE: &str = "secrets.v1";
@@ -37,6 +40,17 @@ pub trait MasterKeyProvider {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct OsKeyring;
 
+#[cfg(target_os = "linux")]
+mod linux;
+
+#[cfg(target_os = "linux")]
+impl OsKeyring {
+    pub(crate) fn entry() -> Result<linux::Entry, SecureStorageError> {
+        linux::Entry::new()
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
 impl OsKeyring {
     pub(crate) fn entry() -> Result<keyring::Entry, SecureStorageError> {
         keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)

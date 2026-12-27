@@ -4,7 +4,13 @@ Eiksy includes an experimental client for Android 9 (API 28) and newer. It uses 
 
 ## Install
 
-Open the **Android preview** run in GitHub Actions, download the **eiksy-android-preview** artifact, extract the ZIP and install the APK on a test device. You can also use `adb install eiksy-android-preview.apk`. The package ID is `com.snakeandgopher.eiksy.preview`. Each fresh CI run generates a temporary signing key. Android requires uninstalling a differently signed preview first, which removes saved profiles, preferences and stored host fingerprints. Use a disposable test account.
+Open the **Android preview** run in GitHub Actions, download the **eiksy-android-preview** artifact, extract the ZIP and install the APK on a test device. You can also use `adb install eiksy-android-preview.apk`. The package ID is `com.snakeandgopher.eiksy.preview`. Install subsequent previews over the existing app with `adb install -r eiksy-android-preview.apk`. Android requires the same signing certificate and a non-decreasing version code. Earlier CI previews through 0.8.3 used disposable keys. Before removing one, keep independent copies of credentials and connection details. Uninstalling removes saved profiles, keys, chats and host fingerprints.
+
+### Configure preview signing once
+
+A repository administrator runs `bash android/setup-preview-key.sh` from a trusted checkout with a JDK and authenticated GitHub CLI. It reuses the local preview key in `android/build/debug.jks` or creates one, then uploads it as the Actions secret `ANDROID_DEBUG_KEYSTORE_BASE64`. Back up the keystore securely outside the checkout. The debug password is public, so keep the file itself private. Do not commit it or use it for a production release. To restore a missing secret, put the original file back in that location before running the script.
+
+Dispatch **Android preview** on a trusted branch after setup. The workflow installs a lower-version test build, saves a profile, upgrades in place and reconnects. Without the secret it only tests with a disposable key and skips APK publication. A malformed secret fails signing. Compare the SHA-256 certificate digest printed by `apksigner verify --print-certs` across builds. Local builds use the same identity only if they have the same keystore.
 
 ## Try it
 

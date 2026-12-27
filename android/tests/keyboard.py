@@ -1,4 +1,5 @@
 """Exercise the installed APK on an isolated emulator and a loopback SSH stub."""
+import os
 import re
 import socket
 import subprocess
@@ -130,6 +131,8 @@ find("tester@127.0.0.1:2222")
 find("Offline")
 package = "com.snakeandgopher.eiksy.preview"
 shell("am","force-stop",package)
+if os.environ.get("UPDATE_APK"):
+    subprocess.run(["adb","install","-r",os.environ["UPDATE_APK"]],check=True,timeout=60)
 shell("am","start","-W","-n",package+"/.MainActivity")
 find("tester@127.0.0.1:2222")
 find("Offline")

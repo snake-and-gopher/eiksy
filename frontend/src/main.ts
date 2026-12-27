@@ -1,5 +1,6 @@
 import './terminalPicker.css';
 import {pickTerminal} from './terminalSnapshot.js';
+import { databasePanel, type DatabaseProfile } from './database';
 import { continueDiagnostics } from './diagnostics';
 import { parentDirectory, join, fileSize, sortedEntries, FolderTree, type Entry } from './sftpPath';
 import { Terminal } from '@xterm/xterm';
@@ -24,13 +25,17 @@ const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
 <aside>
   <div class="brand">Eiksy<span>SSH &amp; AI</span></div>
-  <nav><button id="sessions">Sessions</button><button id="chat">AI</button></nav>
+  <nav><button id="sessions">Sessions</button><button id="chat">AI</button><button id="db" title="Databases">DB</button></nav>
   <div id="directory">
     <div class="sidebar-head"><span>SSH profiles</span>
       <button id="forward" title="Port forwarding" aria-label="Port forwarding">⚙</button>
       <button id="add" title="Add profile">+</button>
     </div>
     <div id="profiles"></div>
+  </div>
+  <div id="db-side" hidden>
+    <div class="sidebar-head"><span>Databases</span><button id="db-add" title="Add database">+</button></div>
+    <div id="db-list"></div>
   </div>
   <div id="ai-side" hidden>
     <div class="sidebar-head"><span>AI chat</span><button id="provider" title="AI settings" aria-label="AI settings">⚙</button></div>
@@ -41,10 +46,12 @@ app.innerHTML = `
 <main>
   <header><div id="tabs"></div><div id="actions"></div></header>
   <div id="tools" hidden></div>
-  <div id="views"><section class="welcome" id="notice" hidden></section></div>
+  <div id="views"><section id="db-view" hidden></section><section class="welcome" id="notice" hidden></section></div>
   <div id="status" role="status"></div>
 </main><dialog id="modal"></dialog>`;
 const el = <T extends HTMLElement=HTMLElement>(id:string) => document.getElementById(id) as T;
+el('db').onclick=()=>selectView('db');
+el('db-add').onclick=()=>editDatabase();
 const button = (text:string,action:()=>void|Promise<void>) => {
   const b=document.createElement('button');b.textContent=text;b.onclick=()=>{void Promise.resolve().then(action).catch(report);};return b;
 };
@@ -95,6 +102,7 @@ async function refresh() {
   overview=await invoke<Overview>('overview');renderProfiles();
   el('vault').textContent=overview.storage==='unlocked'?'Lock vault':'Unlock vault';
   if(overview.notice)status(overview.notice);
+  await refreshDatabases();
 }
 type Mode='shell'|'sftp';
 type View=Mode|'agent';
@@ -120,19 +128,137 @@ function renderProfiles() {
   }
 }
 
+type DatabaseTab=ReturnType<typeof databasePanel>&{profile:DatabaseProfile};
+const databases=new Map<string,DatabaseTab>();
+let dbId='';
+let dbProfiles:DatabaseProfile[]=[];
+
+async function refreshDatabases(){
+  const unlocked=overview.storage==='unlocked';
+  dbProfiles=unlocked?await invoke<DatabaseProfile[]>('database_profiles'):[];
+  if(overview.storage!=='unlocked'){
+    databases.clear();dbId='';dbProfiles=[];
+    el('db-view').replaceChildren();
+    el('db-list').replaceChildren();
+  }
+  if(selected==='db')renderDatabaseTabs();
+}
+
+function editDatabase(p?:DatabaseProfile){
+  if(overview.storage!=='unlocked'){el('vault').click();return;}
+  const dialog=modal(p?'Edit database':'New database');
+  const name=field('Name','text',p?.name);
+  const engine=document.createElement('select');
+  for(const type of ['PostgreSQL','MySQL','MongoDB'])engine.add(new Option(type,type));
+  engine.value=p?.engine??'PostgreSQL';
+  const label=document.createElement('label');label.textContent='Engine';label.append(engine);dialog.append(label);
+  const uri=field(p?'Re-enter connection URI':'Connection URI','password');
+  uri.autocomplete='off';
+  const tls=field('Use TLS and verify the database certificate','checkbox');tls.checked=p?.tls??true;
+  const route=document.createElement('label');route.textContent='SSH jump host';
+  const jump=document.createElement('select');
+  jump.add(new Option('Direct connection',''));
+  for(const ssh of overview.profiles)jump.add(new Option(ssh.name+' · '+ssh.username+'@'+ssh.host+':'+ssh.port,ssh.id));
+  if(p?.jump&&!overview.profiles.some(s=>s.id===p.jump))jump.add(new Option('Missing SSH profile',p.jump));
+  jump.value=p?.jump??'';
+  route.append(jump);
+  const hint=document.createElement('small');
+  dialog.append(route,hint);
+  function hints(){
+    uri.placeholder=engine.value.toLowerCase()+'://user:password@host/database';
+    hint.textContent=jump.value?'Verify the jump host key in Sessions first. Use a single database host. '+
+      (tls.checked&&engine.value!=='PostgreSQL'?'TLS requires a certificate valid for 127.0.0.1.':'')+
+      (!tls.checked?'Traffic beyond the SSH host is unencrypted.':''):'Credentials are stored in the vault.';
+  }
+  engine.onchange=jump.onchange=tls.onchange=hints;hints();
+  modalButtons(dialog,'Save',async()=>{
+    const saved=await invoke<DatabaseProfile>('database_save',{profile:{id:p?.id??'',name:name.value,engine:engine.value,tls:tls.checked,jump:jump.value||null},uri:uri.value.trim()});
+    uri.value='';
+    databases.delete(saved.id);
+    await refreshDatabases();
+    openDatabase(saved);
+  });
+}
+
+function openDatabase(profile:DatabaseProfile){
+  dbId=profile.id;
+  const fresh=!databases.has(dbId);
+  if(fresh){
+    const panel=databasePanel(invoke,profile,ai=>{
+      if(ai)void aiSettings().catch(report);
+      else editDatabase(profile);
+    });
+    databases.set(dbId,{...panel,profile});
+  }
+  selectView('db');
+  if(fresh)databases.get(dbId)?.load();
+}
+function closeDatabase(id:string){
+  databases.delete(id);
+  if(dbId===id)dbId=databases.keys().next().value??'';
+  renderDatabaseTabs();
+}
+function renderDatabaseTabs(){
+  const list=el('db-list'),root=el('tabs'),actions=el('actions'),tools=el('tools'),view=el('db-view');
+  for(const node of [list,root,actions,tools,view])node.replaceChildren();
+  const unlocked=overview.storage==='unlocked';
+  for(const p of dbProfiles){
+    const open=button(p.name,()=>openDatabase(p));
+    open.className='profile';
+    open.classList.toggle('active',dbId===p.id);
+    const detail=document.createElement('small');
+    detail.textContent=p.engine+(p.jump?' via '+(overview.profiles.find(s=>s.id===p.jump)?.name??'missing SSH profile'):'');
+    open.append(detail);list.append(open);
+  }
+  for(const [id,tab] of databases){
+    const wrap=document.createElement('div');wrap.className='tab';
+    const open=button(tab.profile.name,()=>openDatabase(tab.profile));
+    open.classList.toggle('active',dbId===id);
+    const close=button('×',()=>closeDatabase(id));close.title='Close '+tab.profile.name;
+    wrap.append(open,close);root.append(wrap);
+  }
+  const active=databases.get(dbId);
+  tools.hidden=true;
+  if(!active){
+    root.textContent='Databases';
+    const welcome=document.createElement('div');welcome.className='welcome';
+    const heading=document.createElement('h1');
+    heading.textContent=unlocked?'Select a database':'Unlock your vault';
+    welcome.append(heading,button(unlocked?'Add database':'Unlock vault',()=>editDatabase()));
+    view.append(welcome);
+    return;
+  }
+  const p=active.profile;
+  const connection=document.createElement('small');
+  connection.textContent=(p.jump?'SSH · ':'')+(p.tls?'TLS':'No DB TLS');
+  actions.append(connection);
+  actions.append(button('Edit',()=>editDatabase(p)),button('Delete',async()=>{
+    const d=modal('Delete database profile?');
+    const text=document.createElement('p');text.textContent='Remove '+p.name+' from the vault? The database itself will be kept.';d.append(text);
+    modalButtons(d,'Delete',async()=>{
+      await invoke('database_remove',{id:p.id});
+      closeDatabase(p.id);await refreshDatabases();
+    });
+  }));
+  view.append(active.panel);
+}
+
 function selectView(id:string|null) {
+  const db=id==='db';
+  el('db').classList.toggle('active',db);
+  el('db-side').hidden=el('db-view').hidden=!db;
   selected=id;
   const group=id?groups.get(id):undefined;
-  if(id!=='chat')lastSession=id;
+  if(id!=='chat'&&!db)lastSession=id;
   if(group)currentProfile=group.profile;
   for(const g of groups.values()){
     for(const t of Object.values(g.channels))t.panel.hidden=g!==group||g.view!==t.mode;
     if(g.agent)g.agent.hidden=g!==group||g.view!=='agent';
   }
   const chat=id==='chat';
-  el('sessions').classList.toggle('active',!chat);
+  el('sessions').classList.toggle('active',!chat&&!db);
   el('chat').classList.toggle('active',chat);
-  el('directory').hidden=chat;
+  el('directory').hidden=chat||db;
   el('ai-side').hidden=!chat;
   el('welcome').hidden=id!==null;
   el('notice').hidden=true;
@@ -185,6 +311,7 @@ async function closeGroup(g:Workspace){
 }
 
 function renderTabs(){
+  if(selected==='db'){renderDatabaseTabs();return;}
   const root=el('tabs');root.replaceChildren();
   for(const g of groups.values()){
     const wrap=document.createElement('div');wrap.className='tab';

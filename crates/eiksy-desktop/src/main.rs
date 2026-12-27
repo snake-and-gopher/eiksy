@@ -20,6 +20,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{Manager, State};
+mod database;
 mod download;
 mod forwarding;
 use zeroize::Zeroizing;
@@ -43,6 +44,20 @@ struct Desktop {
     next_id: u64,
 }
 
+impl Desktop {
+    fn new(app: AppWorkspace) -> Self {
+        Self {
+            app,
+            host: RuntimeSessionHost::new(),
+            tabs: BTreeMap::new(),
+            pending_host: None,
+            chat: Agent::default(),
+            agents: BTreeMap::new(),
+            forwards: BTreeMap::new(),
+            next_id: 0,
+        }
+    }
+}
 fn msg(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
@@ -603,19 +618,15 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let desktop = Desktop {
-        app,
-        host: RuntimeSessionHost::new(),
-        tabs: BTreeMap::new(),
-        pending_host: None,
-        chat: Agent::default(),
-        agents: BTreeMap::new(),
-        forwards: BTreeMap::new(),
-        next_id: 0,
-    };
+    let desktop = Desktop::new(app);
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(desktop)))
         .invoke_handler(tauri::generate_handler![
+            database::execute_database,
+            database::database_profiles,
+            database::database_save,
+            database::database_remove,
+            database::ask_database,
             overview,
             vault_unlock,
             vault_lock,

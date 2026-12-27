@@ -23,3 +23,10 @@ serde.workspace = true
 serde_json.workspace = true
 zeroize = "1.8"
 tempfile = "3"
+tokio-postgres = "0.7"
+futures-util = "0.3"
+postgres-native-tls = "0.5"
+native-tls = "0.2"
+mysql = { version = "26", features = ["native-tls"] }
+mongodb = "3"
+url = "2"

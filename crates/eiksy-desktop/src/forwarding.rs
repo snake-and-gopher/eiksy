@@ -96,10 +96,15 @@ fn reply(stream: &mut impl Write, code: u8) -> Result<()> {
 }
 
 type Owner = Weak<Mutex<Desktop>>;
+#[derive(Clone)]
+enum Source {
+    Session(String),
+    Profile(String),
+}
 fn serve(
     mut client: TcpStream,
     owner: Owner,
-    session: &str,
+    source: &Source,
     target: Option<Destination>,
     stop: Arc<AtomicBool>,
 ) -> Result<()> {
@@ -116,7 +121,10 @@ fn serve(
         if stop.load(Ordering::Acquire) {
             return Ok(());
         }
-        let (id, _) = d.tabs.get(session).ok_or("Session closed")?;
+        let id = match source {
+            Source::Session(key) => &d.tabs.get(key).ok_or("Session closed")?.0,
+            Source::Profile(id) => id,
+        };
         let profiles = &d.app.workspace.document().sessions;
         let p = profiles
             .iter()
@@ -162,16 +170,33 @@ impl Rule {
         if port == 0 {
             return Err("Choose a local port from 1 to 65535".into());
         }
+        Ok(Self::listen(shared, Source::Session(session), port, target)?.0)
+    }
+
+    pub fn database(shared: &Shared, profile: String, target: Destination) -> Result<(Self, u16)> {
+        Self::listen(shared, Source::Profile(profile), 0, Some(target))
+    }
+
+    fn listen(
+        shared: &Shared,
+        source: Source,
+        port: u16,
+        target: Option<Destination>,
+    ) -> Result<(Self, u16)> {
         if let Some((host, port)) = &target {
             validate(host, *port)?;
         }
         let listener = TcpListener::bind(("127.0.0.1", port)).map_err(msg)?;
+        let bound = listener.local_addr().map_err(msg)?.port();
         listener.set_nonblocking(true).map_err(msg)?;
         let owner = Arc::downgrade(shared);
         let stop = Arc::new(AtomicBool::new(false));
         let error = Arc::new(Mutex::new(None));
         let rule = Self {
-            session: session.clone(),
+            session: match &source {
+                Source::Session(id) => id.clone(),
+                Source::Profile(_) => String::new(),
+            },
             target: target.clone(),
             stop: stop.clone(),
             error: error.clone(),
@@ -186,7 +211,7 @@ impl Rule {
                         Ok((socket, _)) if workers.len() < 16 => {
                             let (owner, id, dest, stop, error) = (
                                 owner.clone(),
-                                session.clone(),
+                                source.clone(),
                                 target.clone(),
                                 stop.clone(),
                                 error.clone(),
@@ -215,7 +240,7 @@ impl Rule {
                 }
             })
             .map_err(msg)?;
-        Ok(rule)
+        Ok((rule, bound))
     }
 }
 #[cfg(test)]

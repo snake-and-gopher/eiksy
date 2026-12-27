@@ -111,8 +111,9 @@ def check_logo(in_dialog=False):
     image = Image.open(io.BytesIO(subprocess.check_output(["adb", "exec-out", "screencap", "-p"]))).convert("RGB")
     w, h = image.size
     region = (w//6, h//5, 5*w//6, 3*h//5) if in_dialog else (0, 0, w//2, h//6)
-    pixels = image.crop(region).getdata()
-    assert sum(r > 225 and 115 < g < 185 and b < 65 for r,g,b in pixels) >= 12, "Missing Eiksy logo"
+    pixels = list(image.crop(region).getdata())
+    assert sum(r > 225 and 115 < g < 185 and b < 65 for r,g,b in pixels) >= 12, (
+        "Missing Eiksy logo", image.size, sorted(set((r//16,g//16,b//16) for r,g,b in pixels if r>220 and b<100))[:20])
 
 
 tab_received = threading.Event()

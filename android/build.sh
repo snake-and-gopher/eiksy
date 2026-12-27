@@ -22,8 +22,14 @@ cp ../crates/eiksy-core/src/agent/{policy.tsv,session.txt,terminal.txt} "$out/as
 sed 's/^export function /function /' ../frontend/src/terminalSnapshot.js >"$out/assets/terminalSnapshot.js"
 sed 's/^export function /function /' ../frontend/src/sessionDirectory.js >"$out/assets/sessionDirectory.js"
 cp ../frontend/src/terminalPicker.css "$out/assets/"
-cp ../frontend/public/logo.png "$out/assets/"
 cp assets/* "$xt"/xterm/lib/xterm.js "$xt"/xterm/css/xterm.css "$xt"/addon-fit/lib/addon-fit.js "$out/assets/"
+# Embed the logo so the WebView needs no file or network access for images.
+node - "$out/assets/index.html" <<'JS'
+const fs = require('node:fs');
+const logo = fs.readFileSync('../frontend/public/logo.png').toString('base64');
+const html = fs.readFileSync('assets/index.html', 'utf8');
+fs.writeFileSync(process.argv[2], html.replaceAll('src="logo.png"', 'src="data:image/png;base64,' + logo + '"'));
+JS
 cp "$xt/xterm/LICENSE" "$out/assets/xterm-license.txt"
 cp "$xt/addon-fit/LICENSE" "$out/assets/fit-license.txt"
 unzip -p build/ssh.jar 'META-INF/LICENSE*' >"$out/assets/jsch-license.txt"

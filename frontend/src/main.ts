@@ -24,7 +24,7 @@ const invoke = <T>(command:string,args:Record<string,unknown>={}) => {
 const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
 <aside>
-  <div class="brand">Eiksy<span>SSH &amp; AI</span></div>
+  <div class="brand"><button id="about">About</button>Eiksy<span>SSH &amp; AI</span></div>
   <nav><button id="sessions">Sessions</button><button id="chat">AI</button><button id="db" title="Databases">DB</button></nav>
   <div id="directory">
     <div class="sidebar-head"><span>SSH profiles</span>
@@ -75,6 +75,21 @@ function modal(title:string):HTMLDialogElement {
   const h=document.createElement('h2');h.textContent=title;dialog.append(h);
   if(!dialog.open)dialog.showModal();return dialog;
 }
+el('about').onclick=async()=>{
+  const dialog=modal('About Eiksy');
+  const version=document.createElement('p');
+  const credit=document.createElement('p');
+  credit.textContent='© 2026 Oleg Burenkov · Apache License 2.0';
+  const footer=document.createElement('footer');
+  const error=document.createElement('p');
+  error.setAttribute('role','alert');
+  footer.append(button('View on GitHub',async()=>{
+    try { await invoke('open_project'); }
+    catch { error.textContent='Open https://github.com/snake-and-gopher/eiksy in your browser.'; }
+  }),button('Close',()=>dialog.close()));
+  dialog.append(version,credit,error,footer);
+  version.textContent='Desktop · '+await invoke<string>('plugin:app|version').catch(()=> 'Version unavailable');
+};
 function modalButtons(dialog:HTMLDialogElement,label:string,action:()=>Promise<void>) {
   const footer=document.createElement('footer');
   const error=document.createElement('p');
@@ -472,7 +487,7 @@ async function connect(g:Workspace,mode:Mode) {
 }
 function openShell(tab:Tab) {
   const holder=document.createElement('div');holder.className='terminal';tab.panel.append(holder);
-  const terminal=new Terminal({cursorBlink:true,scrollback:3000,theme:{background:'#11171f',foreground:'#d1dae5'},fontSize:14});
+  const terminal=new Terminal({cursorBlink:true,scrollback:3000,theme:{cursor:'#f2c55c',background:'#080808',foreground:'#f4f1ea'},fontSize:14});
   const fit=new FitAddon();terminal.loadAddon(fit);terminal.open(holder);tab.terminal=terminal;tab.fit=fit;
   terminal.onData(data=>{if(!tab.closed)void invoke('shell_input',{id:tab.id,data}).catch(report);});
   terminal.onResize(({cols,rows})=>{if(!tab.closed)void invoke('shell_resize',{id:tab.id,columns:cols,rows}).catch(report);});

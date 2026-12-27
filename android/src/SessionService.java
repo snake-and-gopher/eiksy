@@ -152,7 +152,7 @@ public final class SessionService extends Service {
 
     Workspace(){
         page=new WebView(context);
-        page.setBackgroundColor(0xff10171f);
+        page.setBackgroundColor(0xff090909);
         WebSettings s=page.getSettings();
         s.setJavaScriptEnabled(true);
         s.setAllowFileAccess(false);
@@ -314,6 +314,18 @@ public final class SessionService extends Service {
     }
 
     public final class Bridge {
+        @JavascriptInterface public String version(){
+            try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
+            catch(android.content.pm.PackageManager.NameNotFoundException e){return "Version unavailable";}
+        }
+        @JavascriptInterface public void openProject(){
+            runOnUiThread(()->{
+                if(screen==null || current!=Workspace.this)return;
+                String url="https://github.com/snake-and-gopher/eiksy";
+                try{screen.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
+                catch(ActivityNotFoundException e){toast(url);}
+            });
+        }
         @JavascriptInterface public boolean notificationsNeeded(){
             return !getSystemService(NotificationManager.class).areNotificationsEnabled() || channelBlocked();
         }

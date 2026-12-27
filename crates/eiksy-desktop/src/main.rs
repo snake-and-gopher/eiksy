@@ -611,7 +611,7 @@ async fn ai_reset(state: State<'_, Shared>, session: Option<String>) -> Result<(
 }
 
 #[tauri::command]
-fn open_project() -> Result<(), String> {
+fn open_project() -> std::result::Result<(), String> {
     const PROJECT: &str = "https://github.com/snake-and-gopher/eiksy";
     #[cfg(target_os = "windows")]
     let mut browser = {

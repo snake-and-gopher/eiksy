@@ -29,3 +29,4 @@ postgres-native-tls = "0.5"
 native-tls = "0.2"
 mysql = { version = "26", features = ["native-tls"] }
 mongodb = "3"
+url = "2"

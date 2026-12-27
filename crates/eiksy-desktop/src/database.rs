@@ -13,7 +13,7 @@ const LIMIT: usize = 500;
 const PG_TREE: &str = "SELECT table_schema, table_name, column_name FROM information_schema.columns WHERE table_schema NOT IN ('pg_catalog','information_schema') ORDER BY 1,2,ordinal_position";
 const MYSQL_TREE: &str = "SELECT table_schema, table_name, column_name FROM information_schema.columns WHERE table_schema=DATABASE() ORDER BY 1,2,ordinal_position";
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub enum Engine {
     PostgreSQL,
     MySQL,
@@ -62,8 +62,212 @@ pub async fn ask_database(
         .map_err(|_| "AI worker failed")?
 }
 
+const PROFILES: &str = "database:profiles-v1";
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Profile {
+    id: String,
+    name: String,
+    engine: Engine,
+    tls: bool,
+    jump: Option<String>,
+}
+#[derive(Serialize, Deserialize)]
+struct Record {
+    profile: Profile,
+    uri: String,
+}
+impl Drop for Record {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.uri);
+    }
+}
+fn records(d: &super::Desktop) -> Result<Vec<Record>> {
+    match d.app.storage.get_secret(PROFILES).map_err(super::msg)? {
+        None => Ok(Vec::new()),
+        Some(data) => {
+            serde_json::from_slice(&data).map_err(|_| "Invalid database profile store".into())
+        }
+    }
+}
+fn persist(d: &mut super::Desktop, items: &[Record]) -> Result<()> {
+    let data = Zeroizing::new(serde_json::to_vec(items).map_err(|_| "Cannot encode profiles")?);
+    d.app
+        .storage
+        .set_secret(PROFILES, &data)
+        .map_err(super::msg)
+}
+
+#[tauri::command]
+pub async fn database_profiles(state: State<'_, Shared>) -> Result<Vec<Profile>> {
+    work(&state, |d| {
+        Ok(records(d)?.iter().map(|r| r.profile.clone()).collect())
+    })
+    .await
+}
+#[tauri::command]
+pub async fn database_save(
+    state: State<'_, Shared>,
+    mut profile: Profile,
+    uri: String,
+) -> Result<Profile> {
+    work(&state, move |d| {
+        let mut items = records(d)?;
+        if uri.trim().is_empty() {
+            return Err("Enter the connection URI".into());
+        }
+        profile.name = profile.name.trim().to_owned();
+        if profile.name.is_empty() || profile.name.len() > 128 {
+            return Err("Enter a database name".into());
+        }
+        if let Some(id) = &profile.jump {
+            if !d
+                .app
+                .workspace
+                .document()
+                .sessions
+                .iter()
+                .any(|p| &p.id == id)
+            {
+                return Err("Missing SSH profile".into());
+            }
+            endpoint(profile.engine, &uri)?;
+        }
+        let create = profile.id.is_empty();
+        if create {
+            profile.id = format!(
+                "db-{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_err(super::msg)?
+                    .as_nanos()
+            );
+        }
+        let item = Record {
+            profile: profile.clone(),
+            uri,
+        };
+        if create {
+            items.push(item);
+        } else {
+            let slot = items
+                .iter_mut()
+                .find(|r| r.profile.id == profile.id)
+                .ok_or("Database profile removed")?;
+            *slot = item;
+        }
+        persist(d, &items)?;
+        Ok(profile)
+    })
+    .await
+}
+#[tauri::command]
+pub async fn database_remove(state: State<'_, Shared>, id: String) -> Result<()> {
+    work(&state, move |d| {
+        let mut items = records(d)?;
+        items.retain(|r| r.profile.id != id);
+        persist(d, &items)
+    })
+    .await
+}
+
+// Resolve only the destination here. The remote SSH host performs DNS lookup.
+fn endpoint(engine: Engine, uri: &str) -> Result<(url::Url, String, u16)> {
+    let url = url::Url::parse(uri).map_err(|_| "Enter a single-host database URI")?;
+    let default = match (engine, url.scheme()) {
+        (Engine::PostgreSQL, "postgres" | "postgresql") => 5432,
+        (Engine::MySQL, "mysql") => 3306,
+        (Engine::MongoDB, "mongodb") => 27017,
+        _ => {
+            return Err(
+                "SSH requires a single-host URI matching the selected engine (no SRV)".into(),
+            )
+        }
+    };
+    let host = match url.host().ok_or("Missing database host")? {
+        url::Host::Ipv6(ip) => ip.to_string(),
+        h => h.to_string(),
+    };
+    if host.contains([',', '%'])
+        || url.query_pairs().any(|(k, _)| {
+            matches!(
+                k.to_ascii_lowercase().as_str(),
+                "host"
+                    | "hostaddr"
+                    | "port"
+                    | "socket"
+                    | "directconnection"
+                    | "loadbalanced"
+                    | "proxyhost"
+                    | "proxyport"
+            )
+        })
+    {
+        return Err("SSH requires one TCP host without routing overrides".into());
+    }
+    let port = url.port().unwrap_or(default);
+    if port == 0 {
+        return Err("Invalid database port".into());
+    }
+    Ok((url, host, port))
+}
+fn local_uri(engine: Engine, mut url: url::Url, port: u16) -> Result<String> {
+    url.set_port(Some(port)).map_err(|_| CONNECT)?;
+    match engine {
+        Engine::PostgreSQL => {
+            // libpq hostaddr controls TCP while host remains the certificate name.
+            url.query_pairs_mut().append_pair("hostaddr", "127.0.0.1");
+        }
+        Engine::MySQL | Engine::MongoDB => {
+            url.set_host(Some("127.0.0.1")).map_err(|_| CONNECT)?;
+            if matches!(engine, Engine::MongoDB) {
+                url.query_pairs_mut()
+                    .append_pair("directConnection", "true");
+            }
+        }
+    }
+    Ok(url.into())
+}
+
 #[tauri::command]
 pub async fn execute_database(
+    state: State<'_, Shared>,
+    id: String,
+    query: Option<String>,
+) -> Result<Vec<Grid>> {
+    let mut record = work(&state, move |d| {
+        records(d)?
+            .into_iter()
+            .find(|r| r.profile.id == id)
+            .ok_or_else(|| "Database profile removed".into())
+    })
+    .await?;
+    let profile = &record.profile;
+    let Some(jump) = &profile.jump else {
+        return run_database(
+            profile.engine,
+            std::mem::take(&mut record.uri),
+            query,
+            profile.tls,
+        )
+        .await;
+    };
+    let (url, host, port) = endpoint(profile.engine, &record.uri)?;
+    let (guard, local) =
+        super::forwarding::Rule::database(state.inner(), jump.clone(), (host, port))?;
+    let uri = local_uri(profile.engine, url, local)?;
+    let result = run_database(profile.engine, uri, query, profile.tls).await;
+    if result.is_err() {
+        if let Some(error) = guard.error.lock().ok().and_then(|e| e.clone()) {
+            return Err(format!(
+                "SSH jump host: {error}. Verify its key in Sessions."
+            ));
+        }
+    }
+    result
+}
+
+async fn run_database(
     engine: Engine,
     uri: String,
     query: Option<String>,
@@ -236,6 +440,76 @@ mod tests {
     use super::*;
 
     #[test]
+    fn jump_uses_loopback_and_preserves_postgres_identity() {
+        let (url, host, port) = endpoint(
+            Engine::PostgreSQL,
+            "postgresql://user:p%40ss@db.internal:5433/shop?application_name=eiksy",
+        )
+        .unwrap();
+        assert_eq!((host.as_str(), port), ("db.internal", 5433));
+        let cfg = local_uri(Engine::PostgreSQL, url, 32001)
+            .unwrap()
+            .parse::<tokio_postgres::Config>()
+            .unwrap();
+        assert_eq!(cfg.get_hostaddrs(), &[std::net::Ipv4Addr::LOCALHOST]);
+        assert_eq!(cfg.get_ports(), &[32001]);
+        assert_eq!(cfg.get_password(), Some(b"p@ss".as_slice()));
+        assert!(
+            matches!(&cfg.get_hosts()[0],tokio_postgres::config::Host::Tcp(name) if name=="db.internal")
+        );
+    }
+
+    #[test]
+    fn jump_disallows_alternate_routes() {
+        for uri in [
+            "postgresql://host/db?hostaddr=10.0.0.1",
+            "postgresql://host,other/db",
+            "postgresql://host/db?%68ost=other",
+        ] {
+            assert!(endpoint(Engine::PostgreSQL, uri).is_err());
+        }
+        assert!(endpoint(Engine::MongoDB, "mongodb+srv://cluster/db").is_err());
+        assert!(endpoint(Engine::MySQL, "mysql://host/db?socket=/tmp/other").is_err());
+        let (url, _, port) =
+            endpoint(Engine::MongoDB, "mongodb://store/shop?authSource=admin").unwrap();
+        assert_eq!(port, 27017);
+        assert_eq!(
+            local_uri(Engine::MongoDB, url, 32999).unwrap(),
+            "mongodb://127.0.0.1:32999/shop?authSource=admin&directConnection=true"
+        );
+        let (url, _, port) = endpoint(Engine::MySQL, "mysql://store/shop").unwrap();
+        assert_eq!(port, 3306);
+        let opts = mysql::Opts::from_url(&local_uri(Engine::MySQL, url, 32999).unwrap()).unwrap();
+        assert_eq!(opts.get_tcp_port(), 32999);
+        assert_eq!(opts.get_ip_or_hostname().to_string(), "127.0.0.1");
+    }
+
+    #[test]
+    #[ignore = "requires an isolated workspace with a trusted SSH profile and disposable database"]
+    fn live_jump() {
+        let app = super::super::AppWorkspace::open().unwrap();
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(super::super::Desktop::new(app)));
+        let profile = std::env::var("EIKSY_TEST_JUMP").unwrap();
+        let uri = std::env::var("EIKSY_TEST_URI").unwrap();
+        let (url, host, port) = endpoint(Engine::PostgreSQL, &uri).unwrap();
+        let (guard, local) =
+            super::super::forwarding::Rule::database(&shared, profile, (host, port)).unwrap();
+        let result = tauri::async_runtime::block_on(run_database(
+            Engine::PostgreSQL,
+            local_uri(Engine::PostgreSQL, url, local).unwrap(),
+            Some("SELECT 42".into()),
+            false,
+        ));
+        assert!(
+            result.is_ok(),
+            "{:?} {:?}",
+            result.as_ref().err(),
+            guard.error.lock().unwrap()
+        );
+        assert_eq!(result.unwrap()[0].rows[0][0].as_deref(), Some("42"));
+    }
+
+    #[test]
     fn bounds_results_without_losing_nulls() {
         let mut grid = Grid::default();
         for _ in 0..=LIMIT {
@@ -262,7 +536,7 @@ mod tests {
             } else {
                 sql
             };
-            tauri::async_runtime::block_on(execute_database(
+            tauri::async_runtime::block_on(run_database(
                 engine,
                 uri.clone(),
                 Some(query.into()),
@@ -276,8 +550,7 @@ mod tests {
             r#"{"create":"eiksy_test"}"#,
         );
         let tree =
-            tauri::async_runtime::block_on(execute_database(engine, uri.clone(), None, false))
-                .unwrap();
+            tauri::async_runtime::block_on(run_database(engine, uri.clone(), None, false)).unwrap();
         assert!(tree[0]
             .rows
             .iter()

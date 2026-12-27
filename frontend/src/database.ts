@@ -51,63 +51,51 @@ function review(title:string, content:string, label:string){
   });
 }
 
-export function openDatabase(invoke:Invoke){
-  const dialog=document.createElement('dialog');
-  dialog.className='database';
-  dialog.innerHTML=`
-    <div class="db-line"><h2>Databases</h2><button id="close">Close</button></div>
-    <div class="db-line">
-      <select aria-label="Engine"><option>PostgreSQL</option><option>MySQL</option><option>MongoDB</option></select>
-      <input type="password" autocomplete="off" aria-label="Connection URI" id="uri">
-      <label><input type="checkbox" checked> TLS</label>
-      <button id="load">Load tree</button>
-    </div>
-    <small id="hint"></small>
+export type DatabaseProfile={id:string,name:string,engine:string,tls:boolean,jump:string|null};
+
+export function databasePanel(invoke:Invoke,profile:DatabaseProfile,showExecute:()=>void){
+  const panel=document.createElement('section');
+  panel.className='database';
+  panel.innerHTML=`
     <div class="db-layout">
-      <div id="tree">Load the tree to browse tables or collections.</div>
+      <div class="db-browser">
+        <button data-db="load">Reload tree</button>
+        <div data-db="tree"></div>
+      </div>
       <div class="db-work">
-        <textarea id="query" rows="5" spellcheck="false" aria-label="Query"></textarea>
-        <div class="db-line"><button id="run">Run</button><span>New connection per run · closing does not cancel a query</span></div>
-        <div role="status"></div>
-        <div id="results"></div>
-        <div class="db-line"><input id="question" placeholder="Ask about this table or result" aria-label="Question">
-          <button id="draft">Draft query</button><button id="analyze">Analyze</button></div>
-        <small>Draft shares the selected object's name and columns. Analyze shares a sample of the last result. Review before sending.</small>
-        <pre id="answer"></pre>
+        <div data-db="execute">
+          <textarea data-db="query" rows="8" spellcheck="false" aria-label="Query"></textarea>
+          <div class="db-line"><button data-db="run">Run</button><span>New connection per run · closing does not cancel a query</span></div>
+          <div data-db="results"></div>
+        </div>
+        <div data-db="ai" hidden>
+          <h2>Database AI</h2>
+          <p data-db="context"></p>
+          <textarea data-db="question" rows="4" placeholder="Ask about the selected table or the last result" aria-label="Question"></textarea>
+          <div class="db-line"><button data-db="draft">Draft query</button><button data-db="analyze">Analyze</button></div>
+          <small>Review before sending. Draft shares the selected name and columns. Analyze shares up to 20 rows of the last result.</small>
+          <pre data-db="answer"></pre>
+        </div>
+        <div data-db="status" role="status"></div>
       </div>
     </div>`;
-  document.body.append(dialog);
-  const get=<T extends HTMLElement=HTMLElement>(selector:string)=>dialog.querySelector<T>(selector)!;
-  const engine=get<HTMLSelectElement>('select');
-  const uri=get<HTMLInputElement>('#uri');
-  const tls=get<HTMLInputElement>('[type=checkbox]');
-  const query=get<HTMLTextAreaElement>('#query');
-  const question=get<HTMLInputElement>('#question');
-  const tree=get('#tree'), results=get('#results'), answer=get('#answer'), status=get('[role=status]');
+  const get=<T extends HTMLElement=HTMLElement>(key:string)=>panel.querySelector<T>('[data-db="'+key+'"]')!;
+  const engine=profile.engine;
+  const query=get<HTMLTextAreaElement>('query');
+  query.placeholder=engine==='MongoDB'?'MongoDB command in Extended JSON':'Enter SQL';
+  const question=get<HTMLTextAreaElement>('question');
+  const tree=get('tree'), results=get('results'), answer=get('answer'), status=get('status');
   let selected:Relation|undefined;
   let last:Grid|undefined;
-  function reset(){
-    selected=undefined;
-    last=undefined;
-    tree.replaceChildren();
-    results.replaceChildren();
-    answer.textContent=status.textContent=query.value='';
-    const scheme=engine.value==='PostgreSQL'?'postgresql':engine.value.toLowerCase();
-    const example=scheme+'://user:password@host/database';
-    uri.placeholder=example;
-    get('#hint').textContent=example+' · URI is temporary. The TLS checkbox overrides URI settings.';
-    query.placeholder=scheme==='mongodb'?'MongoDB command in Extended JSON, e.g. {"find":"orders","filter":{},"limit":100}':'Enter SQL';
+  function contextLabel(){
+    get('context').textContent=(selected?selected.schema+'.'+selected.name:'Choose a table or collection')+
+      ' · '+(last?last.rows.length+' rows in the last result':'Run a query in Execute to analyze results');
   }
-  reset();
-  engine.onchange=()=>{uri.value='';reset();};
-  uri.oninput=tls.onchange=reset;
-  get('#close').onclick=()=>dialog.close();
-  dialog.onclose=()=>{uri.value='';dialog.remove();};
+  contextLabel();
   function action(id:string,fn:()=>Promise<void>){
     get(id).onclick=async()=>{
-      const controls=dialog.querySelectorAll<HTMLInputElement>('button,input,select,textarea');
+      const controls=panel.querySelectorAll<HTMLInputElement>('button,input,select,textarea');
       controls.forEach(c=>c.disabled=true);
-      get<HTMLButtonElement>('#close').disabled=false;
       status.textContent='Working…';
       try{await fn();status.textContent='';}
       catch(error){status.textContent=String(error);}
@@ -115,12 +103,11 @@ export function openDatabase(invoke:Invoke){
     };
   }
   function execute(sql:string|null){
-    if(!uri.value.trim())throw Error('Enter a connection URI.');
-    return invoke<Grid[]>('execute_database',{uri:uri.value.trim(),engine:engine.value,tls:tls.checked,query:sql});
+    return invoke<Grid[]>('execute_database',{id:profile.id,query:sql});
   }
-  action('#load',async()=>{
+  action('load',async()=>{
     const [grid]=await execute(null);
-    selected=undefined;
+    selected=undefined;contextLabel();
     tree.replaceChildren();
     const groups=new Map<string,HTMLDetailsElement>();
     let current:Relation|undefined;
@@ -149,8 +136,8 @@ export function openDatabase(invoke:Invoke){
           tree.querySelectorAll('.active').forEach(b=>b.classList.remove('active'));
           button.classList.add('active');
           list.hidden=!list.hidden;
-          selected=item;
-          query.value=preview(engine.value,item);
+          selected=item;contextLabel();
+          if(!get('execute').hidden)query.value=preview(engine,item);
         };
         group.append(button,columns);
       }
@@ -164,13 +151,13 @@ export function openDatabase(invoke:Invoke){
     if(!groups.size)tree.textContent='No visible objects.';
     if(grid.truncated)tree.append('Tree truncated.');
   });
-  action('#run',async()=>{
-    if(!query.value.trim()||!await review('Execute with your database permissions?',query.value,'Execute'))return;
-    last=undefined;
+  action('run',async()=>{
+    if(!query.value.trim()||!await review('Execute on '+profile.name+'?',query.value,'Execute'))return;
+    last=undefined;contextLabel();
     results.replaceChildren();
     answer.textContent='';
     const grids=await execute(query.value);
-    last=grids.at(-1);
+    last=grids.at(-1);contextLabel();
     results.append(...grids.map(renderGrid));
   });
   async function ask(analyze:boolean){
@@ -181,12 +168,15 @@ export function openDatabase(invoke:Invoke){
       truncated:last.truncated||last.rows.length>20}:selected);
     if(new TextEncoder().encode(context).length>32768)throw Error('Context exceeds 32 KiB. Narrow your query or selection.');
     if(!await review('Send to your AI provider?',question.value+'\n\n'+context,'Send'))return;
-    const reply=await invoke<string>('ask_database',{engine:engine.value,question:question.value,context,analyze});
-    if(!dialog.open)return;
+    const reply=await invoke<string>('ask_database',{engine,question:question.value,context,analyze});
     answer.textContent=reply;
-    if(!analyze&&await review('Review AI suggestion before running',reply,'Copy to editor'))query.value=reply;
+    if(!panel.isConnected||panel.closest('[hidden]'))return;
+    if(!analyze&&await review('Review AI suggestion before running',reply,'Copy to editor')){query.value=reply;showExecute();}
   }
-  action('#draft',()=>ask(false));
-  action('#analyze',()=>ask(true));
-  dialog.showModal();
+  action('draft',()=>ask(false));
+  action('analyze',()=>ask(true));
+  return {panel,load:()=>get('load').click(),switchTo(ai:boolean){
+    get('execute').hidden=ai;
+    get('ai').hidden=!ai;
+  }};
 }

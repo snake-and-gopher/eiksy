@@ -53,19 +53,29 @@ button.file-row{height:41px;border-bottom:1px solid #202c38}
 .file-name::before{width:10px;height:13px;border:1px solid #96b5d0;border-radius:2px;margin-inline:2px 13px}
 .file-summary{padding:10px 15px;color:#93adbf;font-size:12px}
 
-dialog.database{width:96vw;max-height:95vh}
+#db-side,#db-list{display:flex;flex-direction:column;min-height:0;gap:8px}
+#db-list,#db-view{overflow:auto}
+#db-view{height:100%}
+.database{padding:0 16px 16px}
+.database .db-browser{min-width:0}
+.database .db-browser>button{width:100%;margin-bottom:10px}
+.database .db-work{min-width:0}
+.database .db-work textarea{margin-bottom:10px}
+.database .db-work h2{margin-top:0}
+.database .db-work [data-db=context]{overflow-wrap:anywhere;color:#80ddc3}
+@media(max-width:860px){.db-layout{grid-template-columns:130px minmax(0,1fr)!important}.db-line{flex-wrap:wrap}}
 .db-line{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 .db-line h2{margin:0 auto 0 0}
 .db-line label{flex-direction:row}
 .db-line select{width:auto}
 .db-line input:not([type=checkbox]){flex:1;min-width:0}
 .db-layout{display:grid;grid-template-columns:minmax(150px,22%) minmax(0,1fr);gap:16px;margin-top:16px}
-.database #tree{overflow:auto;max-height:65vh;border-right:1px solid #394958;padding-right:10px;overflow-wrap:anywhere}
+.database [data-db=tree]{overflow:auto;max-height:65vh;border-right:1px solid #394958;padding-right:10px;overflow-wrap:anywhere}
 .database summary{cursor:pointer;color:#80ddc3;padding:6px}
 .database details button{display:block;width:100%;text-align:left;margin:4px 0;overflow-wrap:anywhere}
 .database details div{padding-left:10px;color:#adbed0}
 .database textarea{width:100%;font-family:monospace;resize:vertical}
-.database #results,.database pre{overflow:auto;max-height:30vh;margin-bottom:14px}
+.database [data-db=results],.database pre{overflow:auto;max-height:30vh;margin-bottom:14px}
 .database table{border-collapse:collapse;font:13px monospace}
 .database td{border:1px solid #394958;padding:6px;white-space:pre;vertical-align:top}
 .database thead{position:sticky;top:0;background:#11171f;color:#80ddc3}

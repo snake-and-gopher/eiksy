@@ -3,7 +3,7 @@
 body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column}
 [hidden]{display:none!important}
 header,nav,.bar,#keys{display:flex;align-items:center;gap:6px}
-header{padding:10px 14px;min-height:54px;background:#161616;border-bottom:1px solid #363636}
+header{padding:6px 14px;min-height:54px;background:#161616;border-bottom:1px solid #363636}
 strong{font-size:20px;letter-spacing:-.7px}
 #address,#path{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#bcb7ac;font-size:12px;margin:0 6px}
 main,#ai,#files{padding:22px 16px;overflow:auto;width:100%;max-width:620px;margin:0 auto}
@@ -97,7 +97,7 @@ header,nav,#keys{flex-shrink:0}
 #preview{max-height:45%;overflow:auto}
 #excerpt{white-space:pre;overflow:auto;font:13px/1.45 monospace;height:15vh}
 #ask{flex-shrink:0}
-header strong{color:var(--gold)}
+.brand-logo{width:100px;height:42px;object-fit:contain;background:#fff8e8;border-radius:7px;padding:2px;flex:none}
 #about{float:right}
 #aboutDialog{background:#161616;color:#f4f1ea;border:1px solid #515151;border-radius:14px;padding:20px;width:min(90vw,360px)}
 #aboutDialog::backdrop{background:#000000ba}

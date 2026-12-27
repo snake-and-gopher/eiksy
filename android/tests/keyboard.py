@@ -104,12 +104,24 @@ def find(label):
     raise AssertionError("Missing "+label+" in "+str([n.get("text") for n in nodes][:28]))
 
 
+def check_logo(label):
+    for _ in range(3):
+        nodes = screen()
+        for n in nodes:
+            if label in (n.get("text"), n.get("content-desc")):
+                x, y, right, bottom = bounds(n)
+                assert right > x and bottom > y
+                return
+    raise AssertionError("Missing image: " + label + " " + str([(n.get("text"), n.get("content-desc")) for n in nodes][:18]))
+
+
 tab_received = threading.Event()
 sizes = []
 ready = threading.Event()
 threading.Thread(target=serve, daemon=True).start()
 subprocess.run(["adb","reverse","tcp:2222","tcp:2222"],check=True)
 shell("settings","put","secure","show_ime_with_hard_keyboard",0)
+check_logo("Eiksy logo")
 tap(find("New session"))
 fields = [n for n in screen() if n.get("class")=="android.widget.EditText"]
 assert len(fields)>=5, "Login form unavailable"
@@ -199,6 +211,7 @@ tap(find("‹ Sessions"))
 tap(find("Settings"))
 tap(find("About"))
 find("About Eiksy")
+check_logo("Eiksy · Think. Connect. Operate.")
 find("View on GitHub")
 tap(find("Close"))
 find("Terminal & SSH")

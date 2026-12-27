@@ -1,5 +1,7 @@
 # Documentation
 
+- [Desktop guide](desktop.md)
+- [Android preview](android-preview.md)
 - [Architecture](architecture.md)
 - [Rust runtime](rust-runtime.md)
 - [AI](ai.md)

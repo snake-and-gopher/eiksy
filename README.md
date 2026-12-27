@@ -2,87 +2,117 @@
   <img src="frontend/public/logo.png" alt="Eiksy" width="320">
 </p>
 
-# Eiksy — Think. Connect. Operate.
+<h1 align="center">SSH, files and databases in one workspace</h1>
 
-Eiksy is a Rust-native SSH/SFTP workspace with a desktop AI chat and explicitly approved session-agent operations. The terminal-first client and Tauri desktop share the same Rust application services. No legacy Go runtime or data migration is required.
+<p align="center">
+  Open a terminal, browse remote files and ask an AI agent to investigate the host you're connected to.<br>
+  Use your existing SSH config. Bring your own AI provider or leave AI off.
+</p>
 
-![Eiksy Desktop connecting over SSH, browsing files via SFTP and approving a memory check in the session agent](docs/assets/eiksy-desktop.gif)
+<p align="center">
+  <a href="https://github.com/snake-and-gopher/eiksy/releases/latest"><strong>Download for Linux or Windows</strong></a> ·
+  <a href="docs/android-preview.md"><strong>Try Android</strong></a> ·
+  <a href="docs/cli.md">CLI guide</a> ·
+  <a href="#build-from-source">Build from source</a>
+</p>
 
-*The demo uses a scripted local AI provider. Eiksy runs the approved `free -h` command on a live test SSH server.*
+![Eiksy Desktop opens an SSH terminal, browses files over SFTP, checks memory with AI and sorts services by latency in a SQL query](docs/assets/eiksy-desktop.gif)
 
-## Run
+<details>
+<summary>About this 23-second demo</summary>
 
-- [Android preview](docs/android-preview.md) — experimental standalone SSH client for Android 9 and newer.
-- **Desktop:** `eiksy-desktop` (release artifact: `eiksy-<platform>`).
-- **Local AI conversation:** `eiksy-cli`. It does not create SSH sessions.
-- **SSH/SFTP console:** `eiksy-cli --sessions`.
-- `eiksy-cli --help` and `--version` do not access credentials.
+The recording shows the current desktop interface with simulated SSH, SFTP and AI responses. The SQL query runs against an in-memory SQLite fixture behind the PostgreSQL interface.
 
-The workspace imports supported aliases from `~/.ssh/config` at startup. Protect secrets with a master password and your operating system credential store. Only one application process may write the shared workspace at a time. Host keys must be explicitly trusted on first use; changed keys are rejected.
+</details>
 
-## Desktop sessions
+## Investigate a slow service
 
-Double-click a profile in **Sessions** to open Terminal, SFTP and AI in one tab. Use the session AI tab for approved operations on that host. The sidebar AI tab opens independent chat. Unlock the vault and use the AI gear to configure the provider and model.
+1. **Find the host.** Search by alias, user, address or port. Double-click a profile to open **Terminal**, **SFTP** and **AI** together. Star frequently used hosts to keep them at the top.
+2. **Check the server.** Run `uptime` yourself or ask the session agent *“How much memory is available? Is the server using swap?”* If you've already run a command, select the lines you want to share.
+3. **Inspect the files.** Switch to **SFTP** to browse the same host's directory tree and download a log. Keep the terminal open while you work.
+4. **Check the data.** Open **DB**, select a table and review the generated preview query. Run it or edit it first. For a private database, reuse a saved SSH profile as a jump host.
 
-Imported profiles with an explicit `IdentityFile` use **Private key** unless GSSAPI or a manual override takes precedence. Use absolute paths or `~/`. The key stays on disk. Save an encrypted key’s passphrase under **Authentication**. If file authentication fails, Eiksy can try agent identities unless `IdentitiesOnly yes` is set. In that mode provide a readable private key on disk.
+[Desktop guide](docs/desktop.md) · [Database connections and TLS](docs/desktop.md#desktop-databases) · [AI permissions](docs/ai.md)
 
-With a session open, use the Sessions gear to start local TCP forwarding or a dynamic SOCKS5 CONNECT proxy on 127.0.0.1. Rules last only for the session. Each forwarded connection opens a new SSH transport using the profile.
+## Get started
 
-## Desktop databases
+The demo shows the development version. The [latest published release](https://github.com/snake-and-gopher/eiksy/releases/latest) predates some of these features. For the full desktop workflow shown above, [build from source](#build-from-source).
 
-Unlock the vault, open **DB**, then press **+** to save a PostgreSQL, MySQL or MongoDB connection. Enter a trusted URI including the database name, such as `postgresql://user:password@host/db`, `mysql://user:password@host/db` or `mongodb://user:password@host/db`. Percent-encode credentials. The TLS checkbox defaults to verified TLS and controls transport even when a URI specifies a different mode. Disable it only for trusted local connections. Profiles and URIs are encrypted in the vault. Editing requires re-entering the URI. Locking the vault closes database tabs.
+| Platform | What to download | First step |
+| --- | --- | --- |
+| Linux x64 | [Desktop](https://github.com/snake-and-gopher/eiksy/releases/latest/download/eiksy-linux-amd64) · [CLI](https://github.com/snake-and-gopher/eiksy/releases/latest/download/eiksy-cli-linux-amd64) | Make the downloaded file executable with `chmod +x` and launch it. |
+| Windows x64 | [Desktop](https://github.com/snake-and-gopher/eiksy/releases/latest/download/eiksy-windows-amd64.exe) · [CLI](https://github.com/snake-and-gopher/eiksy/releases/latest/download/eiksy-cli-windows-amd64.exe) | Run the executable. Desktop requires WebView2. |
+| Android 9+ | [Preview builds](https://github.com/snake-and-gopher/eiksy/actions/workflows/android-preview.yml) | Sign in to GitHub, open a successful run and extract the APK from `eiksy-android-preview`. [Installation and updates](docs/android-preview.md) |
 
-Select an optional **SSH jump host** from Sessions. Verify its host key in Sessions first. Each database operation starts a temporary loopback tunnel using the SSH profile and its configured jump chain. No terminal needs to stay open. Use a single TCP host in the URI, reachable from the SSH server. MongoDB runs in direct mode, without SRV or replica discovery. PostgreSQL TLS checks the original database hostname. For MySQL and MongoDB over SSH the driver checks the certificate against 127.0.0.1. Disabling database TLS leaves traffic between the SSH host and database unencrypted.
+### Your first desktop connection
 
-Select a profile to open its **Execute** and **AI** tabs. The tree loads on open. **Reload tree** lists visible SQL columns by schema and table, or collections in the MongoDB database. In **Execute**, select an object to replace the editor contents with a preview query. **Run** shows the exact request for confirmation. SQL statements and MongoDB Extended JSON commands run with your account privileges, including writes and DDL. Each run opens a new connection. Keep transactions in a single run. Closing the window does not cancel work. Reload the tree after schema changes.
+Eiksy imports supported aliases from `~/.ssh/config` at startup. Choose an imported profile or click **+** in **Sessions** to add a host. Double-click the profile and verify its fingerprint before trusting it. Eiksy rejects changed host keys.
 
-For MongoDB, run one command at a time, for example:
+### On Android
 
-```json
-{"insert":"orders","documents":[{"id":1,"status":"open"}]}
-{"find":"orders","filter":{"id":1}}
-{"update":"orders","updates":[{"q":{"id":1},"u":{"$set":{"status":"paid"}}}]}
-{"delete":"orders","deletes":[{"q":{"id":1},"limit":1}]}
+Choose **New session**, enter your SSH details, then use **Check Connection** and **Save Session**. Tap **Connect** in the list. Switch between active sessions, edit remote text files over SFTP and chat with the session agent. The database explorer is desktop-only.
+
+### In a terminal
+
+Run `eiksy-cli --sessions` for SSH and SFTP. Run `eiksy-cli` for local AI chat. The local agent can execute commands on Linux only. [CLI reference](docs/cli.md)
+
+## Choose what AI can do
+
+Unlock the desktop vault and open **AI settings** to configure an OpenAI-compatible provider on localhost or explicitly enable a remote HTTPS endpoint.
+
+| Where you ask | What happens |
+| --- | --- |
+| **AI** in the sidebar | Chat without giving the model any tools. |
+| **AI** in an SSH session | The agent can run diagnostics on that host. Use **Tool permissions** to allow eligible checks, require approval or block a utility. |
+| **AI query builder** in **DB** | Review the schema context before sharing it. Inspect the suggested query in the editor and confirm execution yourself. |
+
+Raw command output stays local by default. You can share selected terminal lines or enable filtered diagnostics. Review excerpts for secrets before sending them to your provider.
+
+## Connections and credentials
+
+- **SSH** supports passwords, private keys, SSH agents, ProxyJump and Kerberos on Linux and Windows. Use local TCP forwarding or a SOCKS5 proxy for the lifetime of a session.
+- **PostgreSQL, MySQL and MongoDB** support direct connections and SSH tunnels. Use a read-only database account for exploration. Confirmed queries run with your account's privileges.
+- **Desktop vault** protects credentials with a master password and the OS credential store. Only one process can write to the shared workspace at a time.
+
+[Security policy](SECURITY.md) · [Release checklist](docs/release-acceptance.md) · [Architecture](docs/architecture.md)
+
+## Build from source
+
+Install stable Rust, Node.js 22 and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform. Windows builds require MSVC and WebView2.
+
+<details>
+<summary>Debian and Ubuntu dependencies</summary>
+
+```sh
+sudo apt-get install pkg-config libdbus-1-dev libkrb5-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
 ```
 
-Results show up to 500 rows or 4 MiB per result set. MongoDB cursor output shows the first batch. Use filters, projections and pagination for larger results.
+</details>
 
-Use **AI query builder** in **Execute** to describe a read-only query. Optionally select a table in Tree for schema context. Review the data before sending, then insert or discard the suggestion. Only **Run** executes the query after confirmation.
+```sh
+git clone https://github.com/snake-and-gopher/eiksy.git
+cd eiksy
+npm ci --prefix frontend
+npm run build --prefix frontend
+cargo build --release -p eiksy-desktop -p eiksy-cli
+```
 
-Unlock the vault and configure AI to use **Draft query** or **Analyze**. Drafting shares the selected object's name and columns. Analysis shares up to 20 rows of the last result set. Both show the question and context before sending to the configured provider (32 KiB context limit). Review for sensitive data. Database AI has no execution tools or chat history. Treat every suggestion as untrusted and check it before running.
+Launch `eiksy-desktop` or `eiksy-cli` from `target/release/`. Cargo embeds `frontend/dist`, so rebuild the frontend after changing the interface.
 
-## Build and test
+<details>
+<summary>Development and tests</summary>
 
-Install stable Rust, Node.js 22, and platform prerequisites for Tauri. On Debian/Ubuntu install:
+```sh
+cargo fmt --all -- --check
+cargo test --workspace
+```
 
-    sudo apt-get install pkg-config libdbus-1-dev libkrb5-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+For live development, run `npm run dev --prefix frontend -- --host 127.0.0.1 --port 1420 --strictPort` and `cargo run -p eiksy-desktop --no-default-features` in separate terminals.
 
-Build the webview assets and native binaries:
+[Runtime notes](docs/rust-runtime.md) · [Build the Android preview](docs/android-preview.md)
 
-    npm ci --prefix frontend
-    npm run build --prefix frontend
-    cargo fmt --all -- --check
-    cargo test --workspace
-    cargo build --release -p eiksy-desktop -p eiksy-cli
+</details>
 
-Cargo builds embed `frontend/dist` by default. Rebuild the frontend before compiling the desktop app. For live development, run `npm run dev --prefix frontend -- --host 127.0.0.1 --port 1420 --strictPort` and `cargo run -p eiksy-desktop --no-default-features` in separate terminals.
+## Help shape Eiksy
 
-Windows requires MSVC and the WebView2 runtime. SSH Kerberos uses native Linux GSSAPI and Windows SSPI. macOS Kerberos is not supported.
-
-## Capabilities and acceptance status
-
-- Saved SSH profiles, key/password/agent/GSSAPI authentication, ProxyJump, pinned host keys, multiple SSH terminal and SFTP sessions.
-- Password-wrapped encrypted storage, OS keyring, explicit lock/unlock.
-- OpenAI-compatible loopback or explicitly enabled HTTPS provider. Desktop chat is separate from session agents; CLI AI operates on the local host only.
-- Typed command proposals, per-session diagnostic presets and one-time approvals, bounded outputs, redacted audit hashes and encrypted conversation history. Raw command results are not automatically sent to the model.
-- Linux local commands run without a shell or additional privileges; other platforms currently reject local execution rather than silently weaken security.
-
-See [Rust runtime](docs/rust-runtime.md), [release acceptance](docs/release-acceptance.md), [AI](docs/ai.md), [CLI](docs/cli.md), and [security](SECURITY.md). The acceptance checklist is authoritative; do not treat a successful build alone as proof of complete product parity.
-
-## Support
-
-See [support](SUPPORT.md).
-
-## License
-
-Apache-2.0.
+[Report a bug or suggest a feature](https://github.com/snake-and-gopher/eiksy/issues) · [Support development](SUPPORT.md) · [Apache 2.0 license](LICENSE)

@@ -22,8 +22,8 @@ cp ../crates/eiksy-core/src/agent/{policy.tsv,session.txt,terminal.txt} "$out/as
 sed 's/^export function /function /' ../frontend/src/terminalSnapshot.js >"$out/assets/terminalSnapshot.js"
 sed 's/^export function /function /' ../frontend/src/sessionDirectory.js >"$out/assets/sessionDirectory.js"
 cp ../frontend/src/terminalPicker.css "$out/assets/"
-cp ../frontend/public/logo.png "$out/assets/"
 cp assets/* "$xt"/xterm/lib/xterm.js "$xt"/xterm/css/xterm.css "$xt"/addon-fit/lib/addon-fit.js "$out/assets/"
+cp ../frontend/public/logo.png "$out/assets/"
 cp "$xt/xterm/LICENSE" "$out/assets/xterm-license.txt"
 cp "$xt/addon-fit/LICENSE" "$out/assets/fit-license.txt"
 unzip -p build/ssh.jar 'META-INF/LICENSE*' >"$out/assets/jsch-license.txt"
@@ -35,8 +35,10 @@ for dep in ssh bc; do
   zip -qd "$out/$dep.jar" 'META-INF/*' 'module-info.class'
 done
 "$tools/d8" --min-api 28 --lib "$platform" --output "$out/dex" "$out/"*.jar
+cp -R res "$out/res"
+cp ../frontend/public/icon.png "$out/res/drawable/brand.png"
 package_apk() {
-  "$tools/aapt" package -f -M "$1" -I "$platform" -S res -A "$out/assets" -F "$out/base.apk"
+  "$tools/aapt" package -f -M "$1" -I "$platform" -S "$out/res" -A "$out/assets" -F "$out/base.apk"
   (cd "$out/dex" && zip -q ../base.apk classes*.dex)
   "$tools/zipalign" -f 4 "$out/base.apk" "$2"
 }

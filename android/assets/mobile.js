@@ -1,5 +1,10 @@
 'use strict';
 const $ = id => document.getElementById(id);
+for(const image of document.querySelectorAll('img[data-label]')){
+  const loaded=()=>{if(image.naturalWidth>0)image.alt=image.dataset.label;};
+  image.addEventListener('load',loaded);
+  if(image.complete)loaded();
+}
 let term, fit, ctrl=false, path='.', loaded=false;
 let savedKey='',profileId='', font=Eiksy.fontSize();
 let live=[];

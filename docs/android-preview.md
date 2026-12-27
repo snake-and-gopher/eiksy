@@ -44,3 +44,7 @@ Chat history, including local command output, is encrypted per profile on this d
 ## Share terminal output
 
 Use **Attach terminal text** inside a session chat to inspect recent commands. Prompt detection is approximate and limited to the retained terminal buffer. Multiple selections include complete displayed outputs in execution order. With one command choose **Full output** or **Choose lines**. Review and edit before sending. Command blocks are unmasked, so remove any secrets. The manual fallback uses selected text or visible rows. An attached question is analysis only. Only the question and answer are saved in chat. The answer may quote the excerpt.
+
+### Branding
+
+The Android build uses the [launcher mark](../frontend/public/icon.png) and [logo](../frontend/public/logo.png) from the checked-out GitHub revision. Changes to either file on main trigger a preview build. Install the new APK to refresh the artwork. The app needs no GitHub access at runtime.

@@ -12,13 +12,21 @@ dialog.logs[open]{display:flex;flex-direction:column;gap:14px}
 .log-filters input{flex:1}
 .log-filters select{width:150px}
 .log-list{overflow:auto;flex:1;min-height:140px;background:#090909;border:1px solid #363636;border-radius:8px;padding:10px;font:13px/1.5 monospace}
-.log-list>div{display:grid;grid-template-columns:18% 10% 16% minmax(0,1fr);gap:8px;min-width:670px;padding:8px 0;border-bottom:1px solid #292929;overflow-wrap:anywhere;white-space:pre-wrap}
-.log-list span:nth-child(-n+3){color:#bcb7ac}
-.log-list [data-level=warning] span:nth-child(2){color:var(--gold)}
-.log-list :is([data-level=emergency],[data-level=alert],[data-level=critical],[data-level=error]) span:nth-child(2){color:#ff9487}
+.log-list>div{display:grid;grid-template-columns:22px 18% 10% 16% minmax(0,1fr);gap:8px;min-width:670px;padding:8px 0;border-bottom:1px solid #292929;overflow-wrap:anywhere;white-space:pre-wrap}
+.log-list span:nth-child(-n+4){color:#bcb7ac}
+.log-list [data-level=warning] span:nth-child(3){color:var(--gold)}
+.log-list :is([data-level=emergency],[data-level=alert],[data-level=critical],[data-level=error]) span:nth-child(3){color:#ff9487}
 .logs form>label{min-width:176px}
 .logs label:has([name=base]){flex:2;min-width:min(290px,100%)}
 .logs label:has([name=token]){min-width:190px}
 .logs label:has([name=query]){flex:2;min-width:min(280px,100%)}
 .log-list .log-head{position:sticky;top:-10px;background:#161616;padding:7px 0;font:600 12px system-ui;color:var(--gold)}
 .log-list .log-head span{color:inherit}
+.logs .log-saved select{width:220px}
+.logs .log-saved input{max-width:240px}
+.logs input[type=checkbox]{width:16px;height:16px;accent-color:var(--gold)}
+.log-list>div:has(:checked){background:#302817}
+.log-review textarea{display:block;width:100%;font:13px/1.5 monospace}
+.log-review pre{flex:2;min-height:100px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.log-review label{flex:none}
+.logs small{overflow-wrap:anywhere}

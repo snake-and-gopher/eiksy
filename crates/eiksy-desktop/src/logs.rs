@@ -1,4 +1,4 @@
-//! Read-only log snapshots. Credentials and events are never saved by this module.
+//! Read-only log queries. Only explicitly saved sources go into the vault.
 use super::{connect_ssh_profile, msg, work, Result, Shared};
 use reqwest::{
     blocking::Client,
@@ -141,15 +141,156 @@ fn search(
     ))
 }
 
+const SOURCES: &str = "logs:sources-v1";
+
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Source {
+    Ssh {
+        profile: String,
+        path: String,
+    },
+    Elk {
+        base: String,
+        index: String,
+        minutes: u32,
+    },
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Saved {
+    source: Source,
+    token: String,
+}
+impl Drop for Saved {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.token);
+    }
+}
+type Sources = std::collections::BTreeMap<String, Saved>;
+
+fn sources(d: &super::Desktop) -> Result<Sources> {
+    match d.app.storage.get_secret(SOURCES).map_err(msg)? {
+        Some(bytes) => {
+            serde_json::from_slice(&bytes).map_err(|_| "Invalid log source store".into())
+        }
+        None => Ok(Sources::new()),
+    }
+}
+
+fn key_for(items: &Sources, name: &str, base: &str, index: &str) -> Result<Zeroizing<String>> {
+    let item = items.get(name).ok_or("Source no longer saved")?;
+    match &item.source {
+        Source::Elk {
+            base: b, index: i, ..
+        } if b == base && i == index => Ok(Zeroizing::new(item.token.clone())),
+        _ => Err("Saved credentials cannot be used for a different source".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn log_sources(state: State<'_, Shared>) -> Result<Value> {
+    work(&state,|d|{
+        let items=sources(d)?;
+        Ok(Value::Array(items.iter().map(|(name,item)|json!({"name":name,"source":item.source,"hasKey":!item.token.is_empty()})).collect()))
+    }).await
+}
+
+#[tauri::command]
+pub async fn change_log_source(
+    state: State<'_, Shared>,
+    name: String,
+    source: Option<Source>,
+    token: String,
+) -> Result<()> {
+    let token = Zeroizing::new(token);
+    work(&state, move |d| {
+        let mut items = sources(d)?;
+        if let Some(source) = source {
+            if name.trim().is_empty()
+                || name.len() > 100
+                || name.chars().any(char::is_control)
+                || items.len() >= 50
+                || items.contains_key(&name)
+            {
+                return Err("Use a unique name (100 bytes max, 50 sources max).".into());
+            }
+            match &source {
+                Source::Ssh { profile, path } => {
+                    if !token.is_empty()
+                        || !matches!(path.as_str(), "syslog" | "messages" | "journal")
+                        || !d
+                            .app
+                            .workspace
+                            .document()
+                            .sessions
+                            .iter()
+                            .any(|p| p.id == *profile)
+                    {
+                        return Err("Invalid SSH source".into());
+                    }
+                }
+                Source::Elk {
+                    base,
+                    index,
+                    minutes,
+                } => {
+                    endpoint(base, index)?;
+                    if base.len() > 2048
+                        || token.len() > 4096
+                        || !matches!(*minutes, 15 | 60 | 1440 | 10080)
+                    {
+                        return Err("Invalid Elasticsearch source".into());
+                    }
+                }
+            }
+            items.insert(
+                name,
+                Saved {
+                    source,
+                    token: token.to_string(),
+                },
+            );
+        } else if items.remove(&name).is_none() {
+            return Err("Source no longer saved".into());
+        }
+        let data = Zeroizing::new(serde_json::to_vec(&items).map_err(msg)?);
+        d.app.storage.set_secret(SOURCES, &data).map_err(msg)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn analyze_logs(
+    state: State<'_, Shared>,
+    question: String,
+    context: String,
+    provider: eiksy_core::agent::ProviderConfig,
+) -> Result<String> {
+    let request = work(&state, move |d| {
+        eiksy_core::agent::log_assistance(&d.app, provider, question, context)
+    })
+    .await?;
+    tauri::async_runtime::spawn_blocking(request)
+        .await
+        .map_err(|_| "AI worker failed")?
+}
+
 #[tauri::command]
 pub async fn search_elastic(
+    state: State<'_, Shared>,
+    saved: Option<String>,
     base: String,
     index: String,
     token: String,
     minutes: u32,
     query: String,
 ) -> Result<Value> {
-    let token = Zeroizing::new(token);
+    let mut token = Zeroizing::new(token);
+    if let Some(name) = saved {
+        let (b, i) = (base.clone(), index.clone());
+        token = work(&state, move |d| key_for(&sources(d)?, &name, &b, &i)).await?;
+    }
     tauri::async_runtime::spawn_blocking(move || search(base, index, token, minutes, query))
         .await
         .map_err(|_| "Search worker failed")?
@@ -158,6 +299,29 @@ pub async fn search_elastic(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_keys_are_bound_to_the_endpoint_and_index() {
+        let mut items = Sources::new();
+        items.insert(
+            "prod".into(),
+            Saved {
+                source: Source::Elk {
+                    base: "https://es.example".into(),
+                    index: "logs-*".into(),
+                    minutes: 15,
+                },
+                token: "test-key".into(),
+            },
+        );
+        assert!(key_for(&items, "prod", "https://other.example", "logs-*").is_err());
+        assert!(key_for(&items, "prod", "https://es.example", "other").is_err());
+        assert_eq!(
+            key_for(&items, "prod", "https://es.example", "logs-*")
+                .unwrap()
+                .as_str(),
+            "test-key"
+        );
+    }
     #[test]
     fn restrict_search_endpoint() {
         assert_eq!(

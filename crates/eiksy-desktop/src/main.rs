@@ -643,6 +643,9 @@ fn main() {
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(desktop)))
         .invoke_handler(tauri::generate_handler![
+            logs::log_sources,
+            logs::change_log_source,
+            logs::analyze_logs,
             logs::read_syslog,
             logs::search_elastic,
             open_project,

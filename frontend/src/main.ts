@@ -971,10 +971,10 @@ el('history').onclick=()=>{
 showProfile(null);void refresh().catch(report);
 
 el('logs').onclick=()=>{
-  const sessions:[string,string][]=[];
+  const sessions:[string,string,string][]=[];
   for(const g of groups.values()){
     const tab=Object.values(g.channels).find(t=>!t.closed);
-    if(tab)sessions.push([tab.id,g.profile.name+' · '+g.profile.username+'@'+g.profile.host]);
+    if(tab)sessions.push([tab.id,g.profile.name+' · '+g.profile.username+'@'+g.profile.host,g.profile.id]);
   }
   openLogs(invoke,sessions);
 };

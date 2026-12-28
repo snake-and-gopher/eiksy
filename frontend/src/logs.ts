@@ -1,13 +1,19 @@
 import {parseSyslog,elasticEntry,type LogEntry} from './logEntries';
 import './logs.css';
 
-type Invoke=<T>(command:string,args:Record<string,unknown>)=>Promise<T>;
-export function openLogs(invoke:Invoke,sessions:[string,string][]){
+import {reviewLogs,type Invoke} from './logReview';
+export function openLogs(invoke:Invoke,sessions:[string,string,string][]){
   const d=document.createElement('dialog');
   d.className='logs';
   d.setAttribute('aria-labelledby','logs-heading');
   d.innerHTML=`
     <div class="log-title"><h2 id="logs-heading">Logs <small>Experimental</small></h2><button type="button">Close</button></div>
+    <div class="log-filters log-saved">
+      <select aria-label="Saved sources"><option value="">New source</option></select>
+      <input placeholder="Source name" aria-label="Source name">
+      <button disabled>Save source</button><button disabled>Delete</button>
+      <small></small>
+    </div>
     <form>
       <label>Source<select name="source"><option value="ssh">Syslog · SSH</option><option value="elk">ELK · Elasticsearch</option><option value="file">Local file</option></select></label>
       <fieldset data-source="ssh">
@@ -30,6 +36,7 @@ export function openLogs(invoke:Invoke,sessions:[string,string][]){
       <select aria-label="Severity"><option value="">All levels</option></select>
       <small role="status"></small>
     </div>
+    <div class="log-filters log-actions"><button>Live Tail · 15s</button><button disabled>Analyze with Eiksy</button><button disabled>Clear selection</button><small></small></div>
     <div class="log-list"></div>`;
   const form=d.querySelector('form')!;
   const field=(name:string)=>form.elements.namedItem(name) as HTMLInputElement|HTMLSelectElement;
@@ -41,9 +48,115 @@ export function openLogs(invoke:Invoke,sessions:[string,string][]){
   const status=d.querySelector<HTMLElement>('[role=status]')!;
   const hint=d.querySelector<HTMLElement>('.log-hint')!;
   const search=d.querySelector<HTMLInputElement>('[type=search]')!;
-  const level=d.querySelector<HTMLSelectElement>('.log-filters select')!;
+  const level=d.querySelector<HTMLSelectElement>('[aria-label=Severity]')!;
   let events:LogEntry[]=[];
-  let revision=0;
+  type Source={kind:'ssh',profile:string,path:string}|{kind:'elk',base:string,index:string,minutes:number};
+  type Item={name:string,source:Source,hasKey:boolean};
+  const saved=d.querySelector<HTMLSelectElement>('.log-saved select')!;
+  const name=d.querySelector<HTMLInputElement>('.log-saved input')!;
+  const [save,remove,tail,analyze,clear]=Array.from(d.querySelectorAll<HTMLButtonElement>('.log-saved button,.log-actions button'));
+  const notice=d.querySelector<HTMLElement>('.log-saved small')!;
+  const update=d.querySelector<HTMLElement>('.log-actions small')!;
+  const token=field('token') as HTMLInputElement;
+  const selected=new Set<LogEntry>();
+  const value=(key:string)=>field(key).value.trim();
+  let items:Item[]=[];
+  let revision=0, timer=0;
+  let live=false, busy=false, vault=false;
+  function controls(){
+    const local=value('source')==='file';
+    const unavailable=value('source')==='ssh'&&!session.value;
+    load.disabled=busy||unavailable||!!selected.size;
+    tail.hidden=local;
+    tail.disabled=unavailable||!!selected.size||(busy&&!live);
+    tail.textContent=live?'Pause Live Tail':'Live Tail · 15s';
+    analyze.disabled=clear.disabled=!selected.size;
+    analyze.textContent=selected.size?'Review '+selected.size+' with Eiksy':'Analyze with Eiksy';
+    save.disabled=!vault||local||unavailable||!!saved.value||!name.value.trim();
+    save.textContent=token.value?'Save with API key':'Save source';
+    remove.disabled=!vault||!saved.value;
+    saved.disabled=!vault;
+  }
+  function pause(){
+    window.clearTimeout(timer);
+    live=false;
+    controls();
+  }
+  function detach(){
+    saved.value='';
+    token.placeholder='';
+    name.value='';
+    remove.textContent='Delete';
+  }
+  function reset(){
+    revision++;
+    busy=false;
+    selected.clear();
+    pause();
+    update.textContent='';
+    const source=value('source');
+    for(const group of Array.from(form.querySelectorAll('fieldset')))group.disabled=group.hidden=group.dataset.source!==source;
+    hint.textContent=source==='ssh'?'Separate SSH connection per read. Last 32 KB or 150 journal entries. No sudo.':
+      source==='elk'?'Up to 200 events by @timestamp. Use a read-only key. Saved keys are encrypted.':
+      'Last 500 lines from the final 1 MiB. Select events to share with AI.';
+    events=[];status.textContent='';search.value='';level.options.length=1;
+    list.textContent=load.disabled?'Open the SSH session and reopen Logs, or select another source.':'Load a snapshot to inspect events.';
+  }
+  function apply(){
+    const item=items.find(i=>i.name===saved.value);
+    detach();
+    token.value=field('query').value='';
+    if(item){
+      saved.value=item.name;
+      const s=item.source;
+      field('source').value=s.kind;
+      if(s.kind==='ssh'){
+        session.value=sessions.find(t=>t[2]===s.profile)?.[0]??'';
+        field('path').value=s.path;
+      }else{
+        field('base').value=s.base;
+        field('index').value=s.index;
+        field('minutes').value=String(s.minutes);
+        token.placeholder=item.hasKey?'Saved API key':'';
+      }
+    }else field('base').value='';
+    reset();
+  }
+  saved.onchange=apply;
+  name.oninput=controls;
+  async function sync(change?:{name:string,source:Source|null,token:string}){
+    vault=false;
+    controls();
+    notice.textContent='';
+    try{
+      if(change)await invoke('change_log_source',change);
+      items=await invoke<Item[]>('log_sources',{});
+      saved.options.length=1;
+      for(const item of items)saved.add(new Option(item.name,item.name));
+      if(change){
+        saved.value=change.source?change.name:'';
+        apply();
+      }
+    }catch(error){notice.textContent=String(error);}
+    finally{vault=true;controls();}
+  }
+  save.onclick=()=>{
+    if(!form.reportValidity())return;
+    const source:Source=value('source')==='ssh'
+      ?{kind:'ssh',profile:sessions[session.selectedIndex][2],path:value('path')}
+      :{kind:'elk',base:value('base'),index:value('index'),minutes:Number(value('minutes'))};
+    void sync({name:name.value.trim(),source,token:value('token')});
+  };
+  remove.onclick=()=>{
+    if(remove.textContent==='Delete'){remove.textContent='Confirm delete';return;}
+    void sync({name:saved.value,source:null,token:''});
+  };
+  form.oninput=event=>{
+    const key=(event.target as HTMLInputElement).name;
+    if(['base','index','source'].includes(key))token.value='';
+    if(!['query','minutes'].includes(key))detach();
+    reset();
+  };
   function render(){
     const needle=search.value.trim().toLowerCase();
     const rows=events.filter(e=>(!level.value||level.value===e.level)&&
@@ -51,44 +164,43 @@ export function openLogs(invoke:Invoke,sessions:[string,string][]){
     status.textContent=rows.length+' of '+events.length+' events · newest first';
     list.replaceChildren();
     if(!rows.length){list.textContent=events.length?'No matching events.':'No events returned.';return;}
-    list.innerHTML='<div class="log-head"><span>Time</span><span>Level</span><span>Host / service</span><span>Message</span></div>';
-    list.scrollTop=0;
+    list.innerHTML='<div class="log-head"><span></span><span>Time</span><span>Level</span><span>Host / service</span><span>Message</span></div>';
     for(const e of rows){
       const row=document.createElement('div');
       row.dataset.level=e.level;
-      for(const value of [e.time,e.level,e.origin,e.message]){
+      const box=document.createElement('input');
+      box.type='checkbox';
+      box.checked=selected.has(e);
+      box.setAttribute('aria-label','Select event '+e.time+' '+e.origin);
+      box.onchange=()=>{
+        if(box.checked)selected.add(e);else selected.delete(e);
+        if(busy){revision++;busy=false;}
+        if(live)update.textContent='Live Tail paused';
+        pause();
+      };
+      row.append(box);
+      for(const text of [e.time,e.level,e.origin,e.message]){
         const span=document.createElement('span');
-        span.textContent=value||'—';
+        span.textContent=text||'—';
         row.append(span);
       }
       list.append(row);
     }
   }
-  search.oninput=level.onchange=render;
-  function reset(){
-    revision++;
-    const source=field('source').value;
-    for(const group of Array.from(form.querySelectorAll('fieldset')))group.disabled=group.hidden=group.dataset.source!==source;
-    hint.textContent=source==='ssh'?'Uses a separate SSH connection to the saved profile. Last 32 KB or 150 journal entries. No sudo.':
-      source==='elk'?'Up to 200 events by @timestamp. Use a read-only key. Credentials are cleared on close.':
-      'Last 500 lines from the final 1 MiB. Files stay on this device.';
-    events=[];status.textContent='';search.value='';level.options.length=1;
-    load.disabled=source==='ssh'&&!session.value;
-    list.textContent=load.disabled?'Connect to a host or select another source.':'Load a snapshot to inspect events.';
-  }
-  form.oninput=event=>{if(event.target===field('base')||field('source').value!=='elk')field('token').value='';reset();};
-  form.onsubmit=async event=>{
-    event.preventDefault();
+  search.oninput=level.onchange=()=>{render();list.scrollTop=0;};
+  clear.onclick=()=>{selected.clear();render();controls();};
+  analyze.onclick=()=>void reviewLogs(invoke,events.filter(e=>selected.has(e)));
+  async function refresh(){
+    if(busy||selected.size||!d.open)return;
     const id=++revision;
-    const value=(name:string)=>field(name).value.trim();
-    load.disabled=true;
-    list.textContent='Loading…';
-    status.textContent='';
+    busy=true;
+    controls();
+    update.textContent='Loading…';
     try{
       let rows:LogEntry[];
       if(value('source')==='elk'){
         const data=await invoke<unknown[]>('search_elastic',{base:value('base'),index:value('index'),
-          token:value('token'),minutes:Number(value('minutes')),query:value('query')});
+          saved:saved.value||null,token:value('token'),minutes:Number(value('minutes')),query:value('query')});
         rows=data.map(elasticEntry);
       }else if(value('source')==='ssh'){
         rows=parseSyslog(await invoke<string>('read_syslog',{session:session.value,source:value('path')}));
@@ -98,19 +210,27 @@ export function openLogs(invoke:Invoke,sessions:[string,string][]){
       }
       if(id!==revision)return;
       events=rows;
-      const current=level.value;
+      const current=level.value, top=list.scrollTop;
       level.options.length=1;
-      for(const label of new Set(events.map(e=>e.level)))level.add(new Option(label,label));
+      for(const label of new Set([...events.map(e=>e.level),...(current?[current]:[])]))level.add(new Option(label,label));
       level.value=current;
-      if(level.selectedIndex<0)level.selectedIndex=0;
       render();
+      list.scrollTop=top;
+      update.textContent='Updated '+new Date().toLocaleTimeString();
+      if(live)timer=window.setTimeout(refresh,15000);
     }catch(error){
-      if(id===revision){events=[];list.textContent=String(error);}
-    }finally{if(id===revision)load.disabled=false;}
+      if(id===revision){pause();update.textContent=String(error);}
+    }finally{if(id===revision){busy=false;controls();}}
+  }
+  form.onsubmit=event=>{event.preventDefault();window.clearTimeout(timer);void refresh();};
+  tail.onclick=()=>{
+    if(live){pause();return;}
+    if(form.reportValidity()){live=true;void refresh();}
   };
   d.querySelector('button')!.onclick=()=>d.close();
-  d.onclose=()=>{revision++;field('token').value='';events=[];d.remove();};
+  d.onclose=()=>{revision++;pause();token.value='';events=[];selected.clear();d.remove();};
   reset();
   document.body.append(d);
   d.showModal();
+  void sync();
 }

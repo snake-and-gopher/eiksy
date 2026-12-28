@@ -32,7 +32,7 @@ The recording shows the current desktop interface with simulated SSH, SFTP and A
 3. **Inspect the files.** Switch to **SFTP** to browse the same host's directory tree and download a log. Keep the terminal open while you work.
 4. **Check the data.** Open **DB**, select a table and review the generated preview query. Run it or edit it first. For a private database, reuse a saved SSH profile as a jump host.
 
-[Desktop guide](docs/desktop.md) · [Database connections and TLS](docs/desktop.md#desktop-databases) · [AI permissions](docs/ai.md)
+[Desktop guide](docs/desktop.md) · [ELK and syslog (experimental)](docs/logs.md) · [Database connections and TLS](docs/desktop.md#desktop-databases) · [AI permissions](docs/ai.md)
 
 ## Get started
 

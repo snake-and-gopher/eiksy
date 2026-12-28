@@ -23,6 +23,7 @@ use tauri::{Manager, State};
 mod database;
 mod download;
 mod forwarding;
+mod logs;
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, String>;
@@ -642,6 +643,8 @@ fn main() {
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(desktop)))
         .invoke_handler(tauri::generate_handler![
+            logs::read_syslog,
+            logs::search_elastic,
             open_project,
             database::execute_database,
             database::database_profiles,

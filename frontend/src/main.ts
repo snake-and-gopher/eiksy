@@ -1,3 +1,4 @@
+import {openLogs} from './logs';
 import {favoriteButton,sessionDirectory} from './sessionDirectory.js';
 import './terminalPicker.css';
 import {pickTerminal} from './terminalSnapshot.js';
@@ -44,7 +45,7 @@ app.innerHTML = `
     <div class="sidebar-head"><span>AI chat</span><button id="provider" title="AI settings" aria-label="AI settings">⚙</button></div>
     <p>For commands, open AI inside a connected session.</p>
   </div>
-  <div class="side-bottom"><button id="history">History</button><button id="vault">Unlock</button></div>
+  <div class="side-bottom"><button id="logs">Logs</button><button id="history">History</button><button id="vault">Unlock</button></div>
 </aside>
 <main>
   <header><div id="tabs"></div><div id="actions"></div></header>
@@ -968,3 +969,12 @@ el('history').onclick=()=>{
   }).catch(error=>{list.textContent=String(error);});
 };
 showProfile(null);void refresh().catch(report);
+
+el('logs').onclick=()=>{
+  const sessions:[string,string][]=[];
+  for(const g of groups.values()){
+    const tab=Object.values(g.channels).find(t=>!t.closed);
+    if(tab)sessions.push([tab.id,g.profile.name+' · '+g.profile.username+'@'+g.profile.host]);
+  }
+  openLogs(invoke,sessions);
+};

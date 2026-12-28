@@ -4,7 +4,7 @@ export function sessionDirectory(profiles, query, favorite) {
   const pinned = [], rest = [];
   for (const p of profiles) {
     const address = (p.username ?? p.user) + '@' + p.host + ':' + p.port;
-    const text = (p.name + ' ' + address).toLowerCase();
+    const text = (p.name + ' ' + (p.searchText ?? address)).toLowerCase();
     if (terms.every(term => text.includes(term))) {
       (favorite(p.id) ? pinned : rest).push(p);
     }

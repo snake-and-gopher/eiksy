@@ -4,7 +4,11 @@
 
 ## Desktop sessions
 
-Double-click a profile in **Sessions** to open Terminal, SFTP and AI in one tab. Use the session AI tab for approved operations on that host. The sidebar AI tab opens independent chat. Unlock the vault and use the AI gear to configure the provider and model.
+Choose **Sessions → +** to add SSH, a database, Elasticsearch, syslog or a local file. Existing profiles and saved sources appear automatically after unlocking. Double-click an SSH profile to open Terminal, SFTP, Logs and AI in one tab. Select a database or log source to open it alongside SSH. Switching tabs keeps query text, filters and results in memory.
+
+Use **+ Folder** to create a path such as `Production / Europe`. Drag a row onto a folder or right-click it to choose a destination. Move sessions out before removing a folder. Search by type, folder, name or host. Use the list filter for favorites or the last 20 opened profiles. The vault stores the folder layout, recent IDs and database and log favorites. Existing SSH stars remain local. Locking closes database and log views.
+
+Use the session AI tab for approved operations on that host. The sidebar AI tab opens independent chat. Unlock the vault and use the AI gear to configure the provider and model.
 
 ### SSH keys
 
@@ -16,7 +20,7 @@ With a session open, use the Sessions gear to start local TCP forwarding or a dy
 
 ## Desktop databases
 
-Unlock the vault, open **DB**, then press **+** to save a PostgreSQL, MySQL or MongoDB connection. Enter a trusted URI including the database name, such as `postgresql://user:password@host/db`, `mysql://user:password@host/db` or `mongodb://user:password@host/db`. Percent-encode credentials. The TLS checkbox defaults to verified TLS and controls transport even when a URI specifies a different mode. Disable it only for trusted local connections. Profiles and URIs are encrypted in the vault. Editing requires re-entering the URI. Locking the vault closes database tabs.
+Unlock the vault and choose **Sessions → + → Database** to save a PostgreSQL, MySQL or MongoDB connection. Enter a trusted URI including the database name, such as `postgresql://user:password@host/db`, `mysql://user:password@host/db` or `mongodb://user:password@host/db`. Percent-encode credentials. The TLS checkbox defaults to verified TLS and controls transport even when a URI specifies a different mode. Disable it only for trusted local connections. Profiles and URIs are encrypted in the vault. Editing requires re-entering the URI. Locking the vault closes database tabs.
 
 ### SSH jump hosts
 

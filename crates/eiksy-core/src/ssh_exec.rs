@@ -134,3 +134,23 @@ pub(crate) fn execute(
     let _ = channel.close();
     res
 }
+
+/// Read a bounded log snapshot requested directly by the operator.
+/// No path or shell fragment is interpolated from the webview.
+pub fn read_system_log(
+    connection: &AuthenticatedSshSession,
+    source: &str,
+) -> io::Result<CommandResult> {
+    let command = match source {
+        "syslog" => "tail -c 32000 /var/log/syslog",
+        "messages" => "tail -c 32000 /var/log/messages",
+        "journal" => "journalctl --no-pager -n 150 -o short-iso",
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Unknown log source",
+            ))
+        }
+    };
+    execute(connection, command, Duration::from_secs(10))
+}

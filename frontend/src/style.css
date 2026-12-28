@@ -110,3 +110,15 @@ nav button.active,#tabs button.active{color:var(--gold);box-shadow:inset 0 -3px 
 [data-state]::before{content:"●";margin-right:6px;color:#aaa}
 [data-state="Online"]::before{color:#64d99a}
 [data-state="Connecting"]::before{color:var(--gold)}
+#views>section.logs{height:100%;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:16px;background:#161616}
+.session-types{display:grid;gap:8px;margin:18px 0}
+.session-types button{text-align:left}
+button[data-kind]::before{content:attr(data-kind);color:var(--gold);font:600 11px monospace;margin-right:7px}
+.tab{flex:none}
+.layout-controls{display:flex;gap:6px}
+.layout-controls select{min-width:0;flex:1;margin:0}
+.layout-controls button,.layout-controls select{padding:6px;font-size:12px}
+#profiles details{min-width:0}
+#profiles details>div{display:grid;gap:6px;margin-left:9px}
+#profiles summary{cursor:pointer;color:var(--gold);padding:7px 0;overflow-wrap:anywhere}
+#profiles summary button{float:right;padding:0 6px}

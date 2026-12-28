@@ -2,7 +2,7 @@
   <img src="frontend/public/logo.png" alt="Eiksy" width="320">
 </p>
 
-<h1 align="center">SSH, files and databases in one workspace</h1>
+<h1 align="center">SSH, files, databases and logs in one workspace</h1>
 
 <p align="center">
   Open a terminal, browse remote files and ask an AI agent to investigate the host you're connected to.<br>
@@ -16,23 +16,24 @@
   <a href="#build-from-source">Build from source</a>
 </p>
 
-![Eiksy Desktop opens an SSH terminal, browses files over SFTP, checks memory with AI and sorts services by latency in a SQL query](docs/assets/eiksy-desktop.gif)
+![Eiksy Desktop opens an SSH terminal, browses files over SFTP, checks memory with AI, runs a SQL query and reviews two Elasticsearch events with Eiksy](docs/assets/eiksy-desktop.gif)
 
 <details>
-<summary>About this 23-second demo</summary>
+<summary>About this 35-second demo</summary>
 
-The recording shows the current desktop interface with simulated SSH, SFTP and AI responses. The SQL query runs against an in-memory SQLite fixture behind the PostgreSQL interface.
+The recording shows the current desktop interface with simulated SSH, SFTP, Elasticsearch and AI responses. The SQL query runs against an in-memory SQLite fixture behind the PostgreSQL interface. The final scene shows [Live Tail](docs/logs.md) and how to review selected events before sending them to AI.
 
 </details>
 
 ## Investigate a slow service
 
-1. **Find the host.** Search by alias, user, address or port. Double-click a profile to open **Terminal**, **SFTP** and **AI** together. Star frequently used hosts to keep them at the top.
+1. **Find the host.** Search by alias, user, address or port. Double-click a profile to open **Terminal**, **SFTP**, **Logs** and **AI** together. Star frequently used hosts to keep them at the top.
 2. **Check the server.** Run `uptime` yourself or ask the session agent *“How much memory is available? Is the server using swap?”* If you've already run a command, select the lines you want to share.
 3. **Inspect the files.** Switch to **SFTP** to browse the same host's directory tree and download a log. Keep the terminal open while you work.
-4. **Check the data.** Open **DB**, select a table and review the generated preview query. Run it or edit it first. For a private database, reuse a saved SSH profile as a jump host.
+4. **Check the data.** Open a database in **Sessions**, select a table and review the generated preview query. Run it or edit it first. For a private database, reuse a saved SSH profile as a jump host.
+5. **Review the logs.** Open a saved Elasticsearch source alongside the database, select relevant events and review the excerpt before sending it to Eiksy.
 
-[Desktop guide](docs/desktop.md) · [Database connections and TLS](docs/desktop.md#desktop-databases) · [AI permissions](docs/ai.md)
+[Desktop guide](docs/desktop.md) · [ELK and syslog (experimental)](docs/logs.md) · [Database connections and TLS](docs/desktop.md#desktop-databases) · [AI permissions](docs/ai.md)
 
 ## Get started
 
@@ -64,7 +65,7 @@ Unlock the desktop vault and open **AI settings** to configure an OpenAI-compati
 | --- | --- |
 | **AI** in the sidebar | Chat without giving the model any tools. |
 | **AI** in an SSH session | The agent can run diagnostics on that host. Use **Tool permissions** to allow eligible checks, require approval or block a utility. |
-| **AI query builder** in **DB** | Review the schema context before sharing it. Inspect the suggested query in the editor and confirm execution yourself. |
+| **AI query builder** in a database session | Review the schema context before sharing it. Inspect the suggested query in the editor and confirm execution yourself. |
 
 Raw command output stays local by default. You can share selected terminal lines or enable filtered diagnostics. Review excerpts for secrets before sending them to your provider.
 

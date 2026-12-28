@@ -1,3 +1,5 @@
+import {readLayout,writeLayout,addFolder,forget} from './layout';
+import {openLogs,type Item,type LogSession} from './logs';
 import {favoriteButton,sessionDirectory} from './sessionDirectory.js';
 import './terminalPicker.css';
 import {pickTerminal} from './terminalSnapshot.js';
@@ -26,19 +28,16 @@ const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
 <aside>
   <div class="brand"><button id="about">About</button>Eiksy<span>SSH &amp; AI</span></div>
-  <nav><button id="sessions">Sessions</button><button id="chat">AI</button><button id="db" title="Databases">DB</button></nav>
+  <nav><button id="sessions">Sessions</button><button id="chat">AI</button></nav>
   <div id="directory">
-    <div class="sidebar-head"><span>SSH profiles</span>
+    <div class="sidebar-head"><span>Connections</span>
       <button id="forward" title="Port forwarding" aria-label="Port forwarding">⚙</button>
-      <button id="add" title="Add profile">+</button>
+      <button id="add" title="New session" aria-label="New session">+</button>
     </div>
     <input type="search" id="sessionSearch" autocomplete="off" aria-label="Search sessions" placeholder="Search sessions">
+    <div class="layout-controls" hidden><select id="scope" aria-label="Show sessions"><option value="">All sessions</option><option value="favorites">Favorites</option><option value="recent">Recent</option></select><button id="folder" title="New folder">+ Folder</button></div>
     <small id="noMatches" role="status" hidden>No matching sessions</small>
     <div id="profiles"></div>
-  </div>
-  <div id="db-side" hidden>
-    <div class="sidebar-head"><span>Databases</span><button id="db-add" title="Add database">+</button></div>
-    <div id="db-list"></div>
   </div>
   <div id="ai-side" hidden>
     <div class="sidebar-head"><span>AI chat</span><button id="provider" title="AI settings" aria-label="AI settings">⚙</button></div>
@@ -53,8 +52,6 @@ app.innerHTML = `
   <div id="status" role="status"></div>
 </main><dialog id="modal"></dialog>`;
 const el = <T extends HTMLElement=HTMLElement>(id:string) => document.getElementById(id) as T;
-el('db').onclick=()=>selectView('db');
-el('db-add').onclick=()=>editDatabase();
 const button = (text:string,action:()=>void|Promise<void>) => {
   const b=document.createElement('button');b.textContent=text;b.onclick=()=>{void Promise.resolve().then(action).catch(report);};return b;
 };
@@ -125,10 +122,10 @@ async function refresh() {
   await refreshDatabases();
 }
 type Mode='shell'|'sftp';
-type View=Mode|'agent';
+type View=Mode|'agent'|'logs';
 type Workspace={
   key:string; profile:Profile; view:View; channels:Partial<Record<Mode,Tab>>;
-  loading:boolean; errors:Partial<Record<Mode,string>>; anchor?:string; agent?:HTMLElement;
+  loading:boolean; errors:Partial<Record<Mode,string>>; logs?:LogPanel; anchor?:string; agent?:HTMLElement;
 };
 const groups=new Map<string,Workspace>();
 let serial=0;
@@ -136,8 +133,78 @@ let lastSession:string|null=null;
 let queue=Promise.resolve();
 const search=el<HTMLInputElement>('sessionSearch');
 search.oninput=()=>renderProfiles();
+let layout=readLayout('{}');
+let layoutReady=false;
+const scope=el<HTMLSelectElement>('scope');
+scope.onchange=()=>renderProfiles();
+const collapsed=new Set<string>();
+let pendingLayout=Promise.resolve();
+function saveLayout(){
+  if(!layoutReady)return;
+  const data=writeLayout(layout);
+  pendingLayout=pendingLayout.then(async()=>{await invoke('session_layout',{layout:data});}).catch(report);
+}
+function remember(id:string){
+  if(!layoutReady)return;
+  layout.recent=[id,...layout.recent.filter(key=>key!==id)].slice(0,20);
+  saveLayout();
+  if(scope.value==='recent')renderProfiles();
+}
+function moveSession(id:string){
+  const d=modal('Move session');
+  const target=document.createElement('select');
+  target.add(new Option('All sessions · root',''));
+  for(const path of layout.folders)target.add(new Option(path,path));
+  target.value=layout.locations.get(id)??'';
+  d.append(target);
+  modalButtons(d,'Move',async()=>moveTo(id,target.value));
+}
+function moveTo(id:string,path:string){
+  if(path)layout.locations.set(id,path);else layout.locations.delete(id);
+  collapsed.delete(path);saveLayout();renderProfiles();
+}
+el('folder').onclick=()=>{
+  const d=modal('New folder');
+  const path=field('Folder path, e.g. Production / Europe');
+  modalButtons(d,'Create',async()=>{
+    addFolder(layout,path.value);scope.value=search.value='';
+    saveLayout();renderProfiles();
+  });
+};
+function folders(list:HTMLElement){
+  const containers=new Map([['',list]]);
+  function drop(node:HTMLElement,path:string){
+    node.ondragover=e=>{if(e.dataTransfer?.types.includes('application/x-eiksy'))e.preventDefault();};
+    node.ondrop=e=>{
+      const id=e.dataTransfer?.getData('application/x-eiksy');
+      if(id){e.stopPropagation();e.preventDefault();moveTo(id,path);}
+    };
+  }
+  if(layoutReady)drop(el('folder'),'');
+  for(const path of layout.folders){
+    const index=path.lastIndexOf('/');
+    const parent=containers.get(index<0?'':path.slice(0,index))!;
+    const group=document.createElement('details');
+    group.open=!collapsed.has(path);
+    group.ontoggle=()=>{if(group.isConnected){if(group.open)collapsed.delete(path);else collapsed.add(path);}};
+    const title=document.createElement('summary');
+    title.textContent=path.slice(index+1);
+    const remove=button('×',()=>{
+      layout.folders=layout.folders.filter(f=>f!==path);
+      for(const [id,f] of layout.locations)if(f===path)layout.locations.delete(id);
+      saveLayout();renderProfiles();
+    });
+    remove.title='Remove empty folder';
+    remove.hidden=layout.folders.some(f=>f.startsWith(path+'/'))||[...layout.locations.values()].includes(path);
+    title.append(remove);drop(title,path);
+    const content=document.createElement('div');
+    group.append(title,content);parent.append(group);containers.set(path,content);
+  }
+  return containers;
+}
 const favoriteKey=(id:string)=>'favorite:'+id;
 function pinned(id:string){
+  if(id.startsWith('log:')||id.startsWith('db:'))return layout.favorites.has(id);
   try{return localStorage.getItem(favoriteKey(id))==='1';}catch{return false;}
 }
 function connectionState(g:Workspace){
@@ -149,14 +216,13 @@ function connectionState(g:Workspace){
 }
 function renderProfiles(focusId?:string) {
   const list=el('profiles');list.replaceChildren();
-  const profiles=sessionDirectory(overview.profiles,search.value,pinned);
-  el('noMatches').hidden=!!profiles.length||!search.value.trim();
+  const entries:EntryButton[]=[];
   const states=new Map<string,Set<string>>();
   for(const g of groups.values()){
     const labels=states.get(g.profile.id)??new Set<string>();
     labels.add(connectionState(g));states.set(g.profile.id,labels);
   }
-  for(const p of profiles) {
+  for(const p of overview.profiles) {
     const b=button(p.name,()=>{currentProfile=p;showProfile(p);});
     b.title='Double-click to connect · '+p.username+'@'+p.host+':'+p.port;
     b.ondblclick=()=>startSession(p,'shell');
@@ -168,18 +234,97 @@ function renderProfiles(focusId?:string) {
       const badge=document.createElement('small');
       badge.dataset.state=label;badge.textContent=label;b.append(badge);
     }
-    const star=favoriteButton(p.name,pinned(p.id),value=>{
+    entries.push({id:p.id,name:p.name,detail:small.textContent,kind:'SSH',b});
+  }
+  for(const p of dbProfiles){
+    const detail=p.engine+(p.jump?' via '+(overview.profiles.find(s=>s.id===p.jump)?.name??'missing SSH profile'):'');
+    entries.push({id:'db:'+p.id,name:p.name,detail,kind:'DB',b:button(p.name,()=>openDatabase(p))});
+  }
+  for(const item of sources){
+    const s=item.source;
+    const detail=s.kind==='elk'?s.index+' · '+s.base:(overview.profiles.find(p=>p.id===s.profile)?.name??'Missing SSH profile')+' · '+s.path;
+    entries.push({id:'log:'+item.name,name:item.name,detail,kind:s.kind==='elk'?'ELK':'SYS',b:button(item.name,()=>startLogs(s.kind,item))});
+  }
+  let visible=sessionDirectory(entries.map(e=>({...e,searchText:[e.kind,e.detail,layout.locations.get(e.id)].join(' ')})),search.value,pinned);
+  if(scope.value==='favorites')visible=visible.filter(e=>pinned(e.id));
+  if(scope.value==='recent')visible=visible.filter(e=>layout.recent.includes(e.id)).sort((a,b)=>layout.recent.indexOf(a.id)-layout.recent.indexOf(b.id));
+  const containers=scope.value||search.value.trim()?new Map([['',list]]):folders(list);
+  el('noMatches').hidden=!!visible.length||(!scope.value&&!search.value.trim());
+  for(const {id,name,detail,kind,b} of visible){
+    b.classList.add('profile');
+    b.dataset.kind=kind;
+    if(kind!=='SSH'){
+      const small=document.createElement('small');
+      small.textContent=detail;b.append(small);b.title=detail;
+    }
+    const star=favoriteButton(name,pinned(id),value=>{
       try{
-        if(value)localStorage.setItem(favoriteKey(p.id),'1');
-        else localStorage.removeItem(favoriteKey(p.id));
+        if(kind!=='SSH'){
+          if(value)layout.favorites.add(id);else layout.favorites.delete(id);
+          saveLayout();
+        }else if(value)localStorage.setItem(favoriteKey(id),'1');
+        else localStorage.removeItem(favoriteKey(id));
       }catch{status('Could not save favorite.');return;}
-      renderProfiles(p.id);
+      renderProfiles(id);
     });
     const row=document.createElement('div');row.className='session-row';
-    row.append(b,star);list.append(row);
-    if(focusId===p.id)star.focus();
-
+    row.append(b,star);
+    if(layoutReady){
+      row.draggable=true;
+      row.ondragstart=e=>e.dataTransfer?.setData('application/x-eiksy',id);
+      row.oncontextmenu=e=>{e.preventDefault();moveSession(id);};
+      b.title+=' · Right-click to move';
+    }
+    (containers.get(layout.locations.get(id)??'')??list).append(row);
+    if(focusId===id)star.focus();
   }
+}
+type EntryButton={id:string,name:string,detail:string,kind:string,b:HTMLButtonElement};
+type LogPanel=ReturnType<typeof openLogs>;
+const logTabs=new Map<string,{panel:LogPanel,label:string,item?:Item}>();
+let sources:Item[]=[];
+function sshSessions():LogSession[]{
+  const sessions:LogSession[]=[];
+  for(const g of groups.values()){
+    const tab=Object.values(g.channels).find(t=>!t.closed);
+    if(tab)sessions.push([tab.id,g.profile.name+' · '+g.profile.username+'@'+g.profile.host,g.profile.id]);
+  }
+  return sessions;
+}
+async function refreshSources(){
+  const data=overview.storage==='unlocked'?await invoke<Item[]>('log_sources'):[];
+  if(layoutReady)for(const item of sources)if(!data.some(s=>s.name===item.name)){
+    forget(layout,'log:'+item.name);saveLayout();
+  }
+  sources=data;
+  renderProfiles();
+}
+function startLogs(kind:'ssh'|'elk'|'file',item?:Item){
+  if(item)remember('log:'+item.name);
+  if(item)for(const [id,t] of logTabs)if(t.item?.name===item.name){selectView(id);return;}
+  const id='log-'+(++serial);
+  const label={ssh:'Syslog',elk:'Elasticsearch',file:'Local log'}[kind];
+  const panel=openLogs(invoke,kind,item,sshSessions,next=>{
+    const tab=logTabs.get(id);
+    if(tab){tab.item=next;tab.label=next?.name??label;}
+    renderTabs();void refreshSources().catch(report);
+  });
+  logTabs.set(id,{panel,label:item?.name??label,item});
+  el('views').append(panel.panel);
+  selectView(id);
+}
+function newSession(){
+  const d=modal('New session');
+  const choices=document.createElement('div');choices.className='session-types';
+  function choice(label:string,action:()=>void){
+    choices.append(button(label,()=>{d.close();action();}));
+  }
+  choice('SSH · Terminal and SFTP',()=>editProfile(null));
+  choice('Database · PostgreSQL, MySQL, MongoDB',()=>editDatabase());
+  choice('Elasticsearch · ELK',()=>startLogs('elk'));
+  choice('Syslog · SSH and journal',()=>startLogs('ssh'));
+  choice('Local log file',()=>startLogs('file'));
+  d.append(choices,button('Cancel',()=>d.close()));
 }
 
 type DatabaseTab=ReturnType<typeof databasePanel>&{profile:DatabaseProfile};
@@ -190,12 +335,27 @@ let dbProfiles:DatabaseProfile[]=[];
 async function refreshDatabases(){
   const unlocked=overview.storage==='unlocked';
   dbProfiles=unlocked?await invoke<DatabaseProfile[]>('database_profiles'):[];
-  if(overview.storage!=='unlocked'){
+  if(unlocked&&!layoutReady){
+    layout=readLayout(await invoke<string>('session_layout',{layout:null}));
+    layoutReady=true;
+  }
+  scope.parentElement!.hidden=!unlocked;
+  if(!unlocked){
+    scope.value='';layoutReady=false;layout=readLayout('{}');collapsed.clear();
     databases.clear();dbId='';dbProfiles=[];
     el('db-view').replaceChildren();
-    el('db-list').replaceChildren();
+    for(const t of logTabs.values())t.panel.dispose();
+    logTabs.clear();
+    for(const g of groups.values()){
+      g.logs?.dispose();g.logs=undefined;
+      if(g.view==='logs')g.view='shell';
+    }
+    if(lastSession&&!groups.has(lastSession))lastSession=null;
+    if(selected&&selected!=='chat'&&!groups.has(selected))showProfile(null);
+    else selectView(selected);
   }
-  if(selected==='db')renderDatabaseTabs();
+  renderProfiles();
+  await refreshSources();
 }
 
 function editDatabase(p?:DatabaseProfile){
@@ -235,6 +395,7 @@ function editDatabase(p?:DatabaseProfile){
 }
 
 function openDatabase(profile:DatabaseProfile){
+  remember('db:'+profile.id);
   dbId=profile.id;
   const fresh=!databases.has(dbId);
   if(fresh){
@@ -244,44 +405,31 @@ function openDatabase(profile:DatabaseProfile){
     });
     databases.set(dbId,{...panel,profile});
   }
-  selectView('db');
+  selectView('db:'+dbId);
   if(fresh)databases.get(dbId)?.load();
 }
 function closeDatabase(id:string){
+  if(dbId===id)el('db-view').replaceChildren();
   databases.delete(id);
-  if(dbId===id)dbId=databases.keys().next().value??'';
-  renderDatabaseTabs();
+  afterClose('db:'+id);
+}
+function afterClose(id:string){
+  const next=groups.keys().next().value??logTabs.keys().next().value??(databases.size?'db:'+databases.keys().next().value:null);
+  if(lastSession===id)lastSession=next;
+  if(selected===id)selectView(next);else renderTabs();
 }
 function renderDatabaseTabs(){
-  const list=el('db-list'),root=el('tabs'),actions=el('actions'),tools=el('tools'),view=el('db-view');
-  for(const node of [list,root,actions,tools,view])node.replaceChildren();
-  const unlocked=overview.storage==='unlocked';
-  for(const p of dbProfiles){
-    const open=button(p.name,()=>openDatabase(p));
-    open.className='profile';
-    open.classList.toggle('active',dbId===p.id);
-    const detail=document.createElement('small');
-    detail.textContent=p.engine+(p.jump?' via '+(overview.profiles.find(s=>s.id===p.jump)?.name??'missing SSH profile'):'');
-    open.append(detail);list.append(open);
-  }
+  const root=el('tabs'),actions=el('actions'),view=el('db-view');
   for(const [id,tab] of databases){
     const wrap=document.createElement('div');wrap.className='tab';
     const open=button(tab.profile.name,()=>openDatabase(tab.profile));
-    open.classList.toggle('active',dbId===id);
+    open.dataset.kind='DB';open.classList.toggle('active',selected==='db:'+id);
     const close=button('×',()=>closeDatabase(id));close.title='Close '+tab.profile.name;
     wrap.append(open,close);root.append(wrap);
   }
+  if(!selected?.startsWith('db:'))return;
   const active=databases.get(dbId);
-  tools.hidden=true;
-  if(!active){
-    root.textContent='Databases';
-    const welcome=document.createElement('div');welcome.className='welcome';
-    const heading=document.createElement('h1');
-    heading.textContent=unlocked?'Select a database':'Unlock your vault';
-    welcome.append(heading,button(unlocked?'Add database':'Unlock vault',()=>editDatabase()));
-    view.append(welcome);
-    return;
-  }
+  if(!active)return;
   const p=active.profile;
   const connection=document.createElement('small');
   connection.textContent=(p.jump?'SSH · ':'')+(p.tls?'TLS':'No DB TLS');
@@ -291,34 +439,42 @@ function renderDatabaseTabs(){
     const text=document.createElement('p');text.textContent='Remove '+p.name+' from the vault? The database itself will be kept.';d.append(text);
     modalButtons(d,'Delete',async()=>{
       await invoke('database_remove',{id:p.id});
-      closeDatabase(p.id);await refreshDatabases();
+      forget(layout,'db:'+p.id);saveLayout();closeDatabase(p.id);await refreshDatabases();
     });
   }));
-  view.append(active.panel);
+  if(view.firstChild!==active.panel)view.replaceChildren(active.panel);
 }
 
 function selectView(id:string|null) {
-  const db=id==='db';
-  el('db').classList.toggle('active',db);
-  el('db-side').hidden=el('db-view').hidden=!db;
+  el('db-view').hidden=!id?.startsWith('db:');
+  if(id?.startsWith('db:'))dbId=id.slice(3);
+  for(const [key,tab] of logTabs)tab.panel.show(id===key);
   selected=id;
   const group=id?groups.get(id):undefined;
-  if(id!=='chat'&&!db)lastSession=id;
+  if(id!=='chat')lastSession=id;
   if(group)currentProfile=group.profile;
   for(const g of groups.values()){
     for(const t of Object.values(g.channels))t.panel.hidden=g!==group||g.view!==t.mode;
+    g.logs?.show(g===group&&g.view==='logs');
     if(g.agent)g.agent.hidden=g!==group||g.view!=='agent';
   }
   const chat=id==='chat';
-  el('sessions').classList.toggle('active',!chat&&!db);
+  el('sessions').classList.toggle('active',!chat);
   el('chat').classList.toggle('active',chat);
-  el('directory').hidden=chat||db;
+  el('directory').hidden=chat;
   el('ai-side').hidden=!chat;
   el('welcome').hidden=id!==null;
   el('notice').hidden=true;
   if(chatPanel)chatPanel.hidden=!chat;
   renderTabs();
   if(!group)return;
+  if(group.view==='logs'){
+    if(!group.logs){
+      group.logs=openLogs(invoke,'ssh',undefined,()=>sshSessions().filter(t=>Object.values(group.channels).some(c=>c.id===t[0])),()=>{void refreshSources().catch(report);});
+      el('views').append(group.logs.panel);
+    }
+    return;
+  }
   if(group.view==='agent'&&group.anchor){
     if(!group.agent){
       group.agent=makeAgentPanel(group.anchor);
@@ -352,34 +508,40 @@ function selectView(id:string|null) {
 async function closeGroup(g:Workspace){
   if(!groups.delete(g.key))return;
   renderProfiles();
-  g.agent?.remove();
+  g.agent?.remove();g.logs?.dispose();
   const channels=Object.values(g.channels);
   for(const tab of channels){
     tab.closed=true;tab.cleanup?.();tab.terminal?.dispose();tab.panel.remove();
   }
-  const next=groups.keys().next().value??null;
-  if(lastSession===g.key)lastSession=next;
-  if(selected===g.key){
-    if(next)selectView(next);else showProfile(g.profile);
-  }else renderTabs();
+  afterClose(g.key);
+  if(selected)logTabs.get(selected)?.panel.show(true);
   await Promise.all(channels.map(t=>invoke('session_close',{id:t.id})));
 }
 
 function renderTabs(){
-  if(selected==='db'){renderDatabaseTabs();return;}
+
   const root=el('tabs');root.replaceChildren();
   for(const g of groups.values()){
     const wrap=document.createElement('div');wrap.className='tab';
     const open=button(g.profile.name,()=>selectView(g.key));
-    open.dataset.state=connectionState(g);
+    open.dataset.kind='SSH';open.dataset.state=connectionState(g);
     open.title=g.profile.username+'@'+g.profile.host+' · '+open.dataset.state;
     if(selected===g.key)open.className='active';
     const close=button('×',()=>closeGroup(g));
     close.title='Close '+g.profile.name+' and its forwards';
     wrap.append(open,close);root.append(wrap);
   }
-  if(!groups.size)root.textContent=selected==='chat'?'AI chat':'Sessions';
   const actions=el('actions');actions.replaceChildren();
+  renderDatabaseTabs();
+  for(const [key,t] of logTabs){
+    const wrap=document.createElement('div');wrap.className='tab';
+    const open=button(t.label,()=>selectView(key));open.dataset.kind='LOG';
+    open.classList.toggle('active',selected===key);
+    const close=button('×',()=>{t.panel.dispose();logTabs.delete(key);afterClose(key);});
+    close.title='Close '+t.label;wrap.append(open,close);root.append(wrap);
+  }
+  if(!root.childElementCount)root.textContent=selected==='chat'?'AI chat':'Sessions';
+  root.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
   const current=selected?groups.get(selected):undefined;
   if(current){
     const detail=document.createElement('small');
@@ -389,12 +551,12 @@ function renderTabs(){
     const p=currentProfile;
     actions.append(button('Edit',()=>editProfile(p)),button('Authentication',()=>authProfile(p)),button('Delete',async()=>{
       if(!confirm('Delete this profile?'))return;
-      await invoke('profile_remove',{id:p.id});if(pinned(p.id))localStorage.removeItem(favoriteKey(p.id));currentProfile=null;await refresh();showProfile(null);
+      await invoke('profile_remove',{id:p.id});forget(layout,p.id);saveLayout();if(pinned(p.id))localStorage.removeItem(favoriteKey(p.id));currentProfile=null;await refresh();showProfile(null);
     }));
   }
   const sub=el('tools');sub.replaceChildren();sub.hidden=!current;
   if(current){
-    for(const [view,label] of [['shell','Terminal'],['sftp','SFTP'],['agent','AI']] as const){
+    for(const [view,label] of [['shell','Terminal'],['sftp','SFTP'],['logs','Logs'],['agent','AI']] as const){
       const b=button(label,()=>{current.view=view;selectView(current.key);});
       b.classList.toggle('active',current.view===view);
       sub.append(b);
@@ -406,6 +568,7 @@ function renderTabs(){
 }
 
 function startSession(profile:Profile,mode:Mode){
+  remember(profile.id);
   const group:Workspace={key:'workspace-'+(++serial),profile,view:mode,channels:{},errors:{},loading:false};
   groups.set(group.key,group);
   schedule(group,mode);
@@ -442,9 +605,9 @@ function schedule(g:Workspace,first:Mode){
 function showProfile(profile:Profile|null) {
   let panel=el('welcome');
   if(!panel){panel=document.createElement('section');panel.id='welcome';panel.className='welcome';el('views').append(panel);}
-  panel.replaceChildren();const heading=document.createElement('h1');heading.textContent=profile?.name??'Connect to a host';panel.append(heading);
+  panel.replaceChildren();const heading=document.createElement('h1');heading.textContent=profile?.name??'Open a session';panel.append(heading);
   if(profile){const detail=document.createElement('p');detail.textContent=profile.username+'@'+profile.host+':'+profile.port+' · '+(profile.fileKey?'Private key · '+profile.identity:profile.authentication.replace('_',' '));panel.append(detail,button('Open terminal',()=>startSession(profile,'shell')),button('Browse files',()=>startSession(profile,'sftp')));}
-  else{const p=document.createElement('p');p.textContent='Double-click a profile to open Terminal, SFTP and AI.';panel.append(p,button('Add profile',()=>editProfile(null)));}
+  else{const p=document.createElement('p');p.textContent='Double-click SSH to connect or select a database or log source.';panel.append(p,button('New session',newSession));}
   selectView(null);
 }
 function editProfile(p:Profile|null) {
@@ -949,10 +1112,10 @@ function forwardSettings(){
 }
 el('sessions').onclick=()=>selectView(lastSession);
 el('chat').onclick=openChat;
-el('add').onclick=()=>editProfile(null);
+el('add').onclick=newSession;
 el('provider').onclick=()=>void aiSettings().catch(report);
 el('forward').onclick=forwardSettings;
-el('vault').onclick=()=>{if(overview.storage==='unlocked'){void invoke('vault_lock').then(()=>{clearAgents();if(selected==='chat')showProfile(currentProfile);else {const g=selected?groups.get(selected):null;if(g?.view==='agent')g.view=g.channels.shell?'shell':'sftp';selectView(selected);}return refresh();}).catch(report);return;}const d=modal('Secure storage');const password=field(overview.setup?'Create master password (minimum 8 bytes)':'Master password','password');const confirmation=overview.setup?field('Confirm master password','password'):null;modalButtons(d,'Unlock',async()=>{try{await invoke('vault_unlock',{password:password.value,confirmation:confirmation?.value??''});}finally{password.value='';if(confirmation)confirmation.value='';}await refresh();clearAgents();status('Vault unlocked.');if(selected==='chat')openChat();else selectView(selected);});};
+el('vault').onclick=()=>{if(overview.storage==='unlocked'){void pendingLayout.then(()=>invoke('vault_lock')).then(()=>{clearAgents();if(selected==='chat')showProfile(currentProfile);else {const g=selected?groups.get(selected):null;if(g?.view==='agent')g.view=g.channels.shell?'shell':'sftp';selectView(selected);}return refresh();}).catch(report);return;}const d=modal('Secure storage');const password=field(overview.setup?'Create master password (minimum 8 bytes)':'Master password','password');const confirmation=overview.setup?field('Confirm master password','password'):null;modalButtons(d,'Unlock',async()=>{try{await invoke('vault_unlock',{password:password.value,confirmation:confirmation?.value??''});}finally{password.value='';if(confirmation)confirmation.value='';}await refresh();clearAgents();status('Vault unlocked.');if(selected==='chat')openChat();else selectView(selected);});};
 el('history').onclick=()=>{
   const d=modal('Connection history');
   const list=document.createElement('div');

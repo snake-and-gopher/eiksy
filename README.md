@@ -2,7 +2,7 @@
   <img src="frontend/public/logo.png" alt="Eiksy" width="320">
 </p>
 
-<h1 align="center">SSH, files and databases in one workspace</h1>
+<h1 align="center">SSH, files, databases and logs in one workspace</h1>
 
 <p align="center">
   Open a terminal, browse remote files and ask an AI agent to investigate the host you're connected to.<br>
@@ -16,12 +16,12 @@
   <a href="#build-from-source">Build from source</a>
 </p>
 
-![Eiksy Desktop opens an SSH terminal, browses files over SFTP, checks memory with AI and sorts services by latency in a SQL query](docs/assets/eiksy-desktop.gif)
+![Eiksy Desktop opens an SSH terminal, browses files over SFTP, checks memory with AI, runs a SQL query and reviews two Elasticsearch events with Eiksy](docs/assets/eiksy-desktop.gif)
 
 <details>
-<summary>About this 23-second demo</summary>
+<summary>About this 37-second demo</summary>
 
-The recording shows the current desktop interface with simulated SSH, SFTP and AI responses. The SQL query runs against an in-memory SQLite fixture behind the PostgreSQL interface.
+The recording shows the current desktop interface with simulated SSH, SFTP, Elasticsearch and AI responses. The SQL query runs against an in-memory SQLite fixture behind the PostgreSQL interface. The final scene shows [Live Tail](docs/logs.md) and how to review selected events before sending them to AI.
 
 </details>
 

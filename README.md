@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="frontend/public/logo.png" alt="Eiksy" width="320">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/brand/logo-dark.svg">
+    <img src="frontend/public/brand/logo-light.svg" alt="Eiksy" width="360">
+  </picture>
 </p>
 
 <h1 align="center">SSH, files, databases and logs in one workspace</h1>

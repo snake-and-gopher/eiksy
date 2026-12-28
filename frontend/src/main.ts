@@ -78,7 +78,7 @@ function modal(title:string):HTMLDialogElement {
 el('about').onclick=async()=>{
   const dialog=modal('About Eiksy');
   const logo=new Image();
-  logo.className='about-logo';logo.alt='';logo.src='/logo.png';
+  logo.className='about-logo';logo.alt='';logo.src='/brand/logo-dark.svg';
   const version=document.createElement('p');
   const credit=document.createElement('p');
   credit.textContent='© 2026 Oleg Burenkov · Apache License 2.0';

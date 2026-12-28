@@ -2,20 +2,23 @@ import {parseSyslog,elasticEntry,type LogEntry} from './logEntries';
 import './logs.css';
 
 import {reviewLogs,type Invoke} from './logReview';
-export function openLogs(invoke:Invoke,sessions:[string,string,string][]){
-  const d=document.createElement('dialog');
+export type Source={kind:'ssh',profile:string,path:string}|{kind:'elk',base:string,index:string,minutes:number};
+export type Item={name:string,source:Source,hasKey:boolean};
+export type LogSession=[string,string,string];
+export function openLogs(invoke:Invoke,kind:Source['kind']|'file',initial:Item|undefined,
+  sessions:()=>LogSession[],changed:(item?:Item)=>void){
+  const d=document.createElement('section');
+  let disposed=false;
   d.className='logs';
-  d.setAttribute('aria-labelledby','logs-heading');
+  d.setAttribute('aria-label','Logs');
   d.innerHTML=`
-    <div class="log-title"><h2 id="logs-heading">Logs <small>Experimental</small></h2><button type="button">Close</button></div>
     <div class="log-filters log-saved">
-      <select aria-label="Saved sources"><option value="">New source</option></select>
+      <small>Experimental</small>
       <input placeholder="Source name" aria-label="Source name">
       <button disabled>Save source</button><button disabled>Delete</button>
       <small></small>
     </div>
     <form>
-      <label>Source<select name="source"><option value="ssh">Syslog · SSH</option><option value="elk">ELK · Elasticsearch</option><option value="file">Local file</option></select></label>
       <fieldset data-source="ssh">
         <label>Session<select name="session"></select></label>
         <label>Read from<select name="path"><option value="syslog">/var/log/syslog</option><option value="messages">/var/log/messages</option><option value="journal">systemd journal</option></select></label>
@@ -41,8 +44,22 @@ export function openLogs(invoke:Invoke,sessions:[string,string,string][]){
   const form=d.querySelector('form')!;
   const field=(name:string)=>form.elements.namedItem(name) as HTMLInputElement|HTMLSelectElement;
   const session=field('session') as HTMLSelectElement;
-  for(const [id,label] of sessions)session.add(new Option(label,id));
-  if(!sessions.length)session.add(new Option('Open an SSH session first',''));
+  let activeSessions:LogSession[]=[];
+  function updateSessions(){
+    const next=sessions();
+    if(session.options.length&&JSON.stringify(next)===JSON.stringify(activeSessions))return;
+    const old=session.value;
+    activeSessions=next;
+    session.replaceChildren();
+    for(const [id,label] of next)session.add(new Option(label,id));
+    if(!next.length)session.add(new Option('Open an SSH session first',''));
+    if(old||saved?.source.kind==='ssh'){
+      const target=next.find(t=>t[0]===old)??next.find(t=>saved?.source.kind==='ssh'&&t[2]===saved.source.profile);
+      session.value=target?.[0]??'';
+      if(old!==session.value)reset();
+    }
+    controls();
+  }
   const load=form.querySelector('button')!;
   const list=d.querySelector<HTMLElement>('.log-list')!;
   const status=d.querySelector<HTMLElement>('[role=status]')!;
@@ -50,43 +67,36 @@ export function openLogs(invoke:Invoke,sessions:[string,string,string][]){
   const search=d.querySelector<HTMLInputElement>('[type=search]')!;
   const level=d.querySelector<HTMLSelectElement>('[aria-label=Severity]')!;
   let events:LogEntry[]=[];
-  type Source={kind:'ssh',profile:string,path:string}|{kind:'elk',base:string,index:string,minutes:number};
-  type Item={name:string,source:Source,hasKey:boolean};
-  const saved=d.querySelector<HTMLSelectElement>('.log-saved select')!;
+  let saved=initial;
   const name=d.querySelector<HTMLInputElement>('.log-saved input')!;
   const [save,remove,tail,analyze,clear]=Array.from(d.querySelectorAll<HTMLButtonElement>('.log-saved button,.log-actions button'));
-  const notice=d.querySelector<HTMLElement>('.log-saved small')!;
+  const notice=d.querySelector<HTMLElement>('.log-saved small:last-child')!;
   const update=d.querySelector<HTMLElement>('.log-actions small')!;
   const token=field('token') as HTMLInputElement;
   const selected=new Set<LogEntry>();
   const value=(key:string)=>field(key).value.trim();
-  let items:Item[]=[];
+
   let revision=0, timer=0;
-  let live=false, busy=false, vault=false;
+  let live=false, busy=false, vault=true;
   function controls(){
-    const local=value('source')==='file';
-    const unavailable=value('source')==='ssh'&&!session.value;
+    const local=kind==='file';
+    const unavailable=kind==='ssh'&&!session.value;
     load.disabled=busy||unavailable||!!selected.size;
     tail.hidden=local;
     tail.disabled=unavailable||!!selected.size||(busy&&!live);
     tail.textContent=live?'Pause Live Tail':'Live Tail · 15s';
     analyze.disabled=clear.disabled=!selected.size;
     analyze.textContent=selected.size?'Review '+selected.size+' with Eiksy':'Analyze with Eiksy';
-    save.disabled=!vault||local||unavailable||!!saved.value||!name.value.trim();
+    save.disabled=!vault||local||unavailable||!!saved||!name.value.trim();
     save.textContent=token.value?'Save with API key':'Save source';
-    remove.disabled=!vault||!saved.value;
-    saved.disabled=!vault;
+    remove.disabled=!vault||!saved;
+    name.hidden=save.hidden=local||!!saved;
+    remove.hidden=!saved;
   }
   function pause(){
     window.clearTimeout(timer);
     live=false;
     controls();
-  }
-  function detach(){
-    saved.value='';
-    token.placeholder='';
-    name.value='';
-    remove.textContent='Delete';
   }
   function reset(){
     revision++;
@@ -94,67 +104,52 @@ export function openLogs(invoke:Invoke,sessions:[string,string,string][]){
     selected.clear();
     pause();
     update.textContent='';
-    const source=value('source');
+    const source=kind;
     for(const group of Array.from(form.querySelectorAll('fieldset')))group.disabled=group.hidden=group.dataset.source!==source;
     hint.textContent=source==='ssh'?'Separate SSH connection per read. Last 32 KB or 150 journal entries. No sudo.':
       source==='elk'?'Up to 200 events by @timestamp. Use a read-only key. Saved keys are encrypted.':
       'Last 500 lines from the final 1 MiB. Select events to share with AI.';
     events=[];status.textContent='';search.value='';level.options.length=1;
-    list.textContent=load.disabled?'Open the SSH session and reopen Logs, or select another source.':'Load a snapshot to inspect events.';
+    list.textContent=load.disabled?'Open the linked SSH session to read logs.':'Load a snapshot to inspect events.';
   }
-  function apply(){
-    const item=items.find(i=>i.name===saved.value);
-    detach();
-    token.value=field('query').value='';
-    if(item){
-      saved.value=item.name;
-      const s=item.source;
-      field('source').value=s.kind;
-      if(s.kind==='ssh'){
-        session.value=sessions.find(t=>t[2]===s.profile)?.[0]??'';
-        field('path').value=s.path;
-      }else{
-        field('base').value=s.base;
-        field('index').value=s.index;
-        field('minutes').value=String(s.minutes);
-        token.placeholder=item.hasKey?'Saved API key':'';
-      }
-    }else field('base').value='';
-    reset();
-  }
-  saved.onchange=apply;
   name.oninput=controls;
-  async function sync(change?:{name:string,source:Source|null,token:string}){
+  async function persist(item?:Item){
     vault=false;
+    form.inert=true;
     controls();
     notice.textContent='';
+    const key=item?value('token'):'';
     try{
-      if(change)await invoke('change_log_source',change);
-      items=await invoke<Item[]>('log_sources',{});
-      saved.options.length=1;
-      for(const item of items)saved.add(new Option(item.name,item.name));
-      if(change){
-        saved.value=change.source?change.name:'';
-        apply();
-      }
+      await invoke('change_log_source',{name:item?.name??saved?.name,source:item?.source??null,token:key});
+      if(disposed)return;
+      saved=item;
+      token.value='';
+      token.placeholder=item?.hasKey?'Saved API key':'';
+      remove.textContent='Delete';
+      changed(item);
     }catch(error){notice.textContent=String(error);}
-    finally{vault=true;controls();}
+    finally{form.inert=false;vault=true;controls();}
   }
   save.onclick=()=>{
     if(!form.reportValidity())return;
-    const source:Source=value('source')==='ssh'
-      ?{kind:'ssh',profile:sessions[session.selectedIndex][2],path:value('path')}
+    const source:Source=kind==='ssh'
+      ?{kind:'ssh',profile:activeSessions[session.selectedIndex][2],path:value('path')}
       :{kind:'elk',base:value('base'),index:value('index'),minutes:Number(value('minutes'))};
-    void sync({name:name.value.trim(),source,token:value('token')});
+    void persist({name:name.value.trim(),source,hasKey:!!value('token')});
   };
   remove.onclick=()=>{
     if(remove.textContent==='Delete'){remove.textContent='Confirm delete';return;}
-    void sync({name:saved.value,source:null,token:''});
+    void persist();
   };
   form.oninput=event=>{
     const key=(event.target as HTMLInputElement).name;
-    if(['base','index','source'].includes(key))token.value='';
-    if(!['query','minutes'].includes(key))detach();
+    if(['base','index'].includes(key))token.value='';
+    if(!['query','minutes','local'].includes(key)&&saved){
+      saved=undefined;
+      name.value=token.placeholder='';
+      remove.textContent='Delete';
+      changed();
+    }
     reset();
   };
   function render(){
@@ -191,18 +186,18 @@ export function openLogs(invoke:Invoke,sessions:[string,string,string][]){
   clear.onclick=()=>{selected.clear();render();controls();};
   analyze.onclick=()=>void reviewLogs(invoke,events.filter(e=>selected.has(e)));
   async function refresh(){
-    if(busy||selected.size||!d.open)return;
+    if(busy||selected.size||disposed||d.hidden)return;
     const id=++revision;
     busy=true;
     controls();
     update.textContent='Loading…';
     try{
       let rows:LogEntry[];
-      if(value('source')==='elk'){
+      if(kind==='elk'){
         const data=await invoke<unknown[]>('search_elastic',{base:value('base'),index:value('index'),
-          saved:saved.value||null,token:value('token'),minutes:Number(value('minutes')),query:value('query')});
+          saved:saved?.name??null,token:value('token'),minutes:Number(value('minutes')),query:value('query')});
         rows=data.map(elasticEntry);
-      }else if(value('source')==='ssh'){
+      }else if(kind==='ssh'){
         rows=parseSyslog(await invoke<string>('read_syslog',{session:session.value,source:value('path')}));
       }else{
         const file=(field('local') as HTMLInputElement).files![0];
@@ -227,10 +222,24 @@ export function openLogs(invoke:Invoke,sessions:[string,string,string][]){
     if(live){pause();return;}
     if(form.reportValidity()){live=true;void refresh();}
   };
-  d.querySelector('button')!.onclick=()=>d.close();
-  d.onclose=()=>{revision++;pause();token.value='';events=[];selected.clear();d.remove();};
+  if(initial?.source.kind==='elk'){
+    const {base,index,minutes}=initial.source;
+    field('base').value=base;
+    field('index').value=index;
+    field('minutes').value=String(minutes);
+    token.placeholder=initial.hasKey?'Saved API key':'';
+  }else if(initial?.source.kind==='ssh')field('path').value=initial.source.path;
+  if(kind==='ssh')updateSessions();
   reset();
-  document.body.append(d);
-  d.showModal();
-  void sync();
+  return {
+    panel:d,
+    show(visible:boolean){
+      d.hidden=!visible;
+      if(!visible){if(live)update.textContent='Live Tail paused';pause();}
+      else if(kind==='ssh')updateSessions();
+    },
+    dispose(){
+      disposed=true;revision++;pause();token.value='';events=[];selected.clear();d.remove();
+    }
+  };
 }

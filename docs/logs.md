@@ -1,6 +1,6 @@
 # Logs (desktop experiment)
 
-Open **Logs** in the sidebar. Choose a source and click **Load logs**. Load again for a new snapshot. The text and severity filters narrow the loaded events locally.
+Choose **Sessions → +** and a log type, select a saved source in Sessions, or open **Logs** within an SSH tab and click **Load logs**. Load again for a new snapshot. The text and severity filters narrow the loaded events locally.
 
 - **Syslog · SSH** uses an open session’s saved SSH profile, with a separate connection and normal host key verification. Select the last 32,000 bytes of `/var/log/syslog` or `/var/log/messages`, or the last 150 systemd journal entries. The journal has a 32 KiB output limit. The viewer never requests sudo. If the account cannot read a file, pick another source.
 - **Local file** reads the final 1 MiB of a UTF-8 file on the device. For file sources the viewer shows up to 500 lines, last line first. A byte limit may cut the oldest line. Syslog priority codes determine severity when present. Otherwise the viewer infers a level from keywords.
@@ -8,9 +8,9 @@ Open **Logs** in the sidebar. Choose a source and click **Load logs**. Load agai
 
 ## Live Tail and saved sources
 
-**Live Tail** reloads an SSH or Elasticsearch snapshot 15 seconds after the previous read finishes. Each SSH read opens a separate connection. Local filters remain active. Selecting an event, changing the source parameters, a read error or closing Logs stops polling. Clear the selection and click Live Tail to resume. Events can fall outside the snapshot between reads. This is a viewer, not a syslog receiver or archive.
+**Live Tail** reloads an SSH or Elasticsearch snapshot 15 seconds after the previous read finishes. Each SSH read opens a separate connection. Local filters remain active. Selecting an event, changing the source parameters, a read error switching tabs or closing Logs stops polling. Clear the selection and click Live Tail to resume. Events can fall outside the snapshot between reads. This is a viewer, not a syslog receiver or archive.
 
-Enter a unique source name and choose **Save source**. If you entered a key, **Save with API key** stores it in the encrypted vault, bound to the endpoint and index. Clear the key before saving to omit it. SSH sources reference a profile. Open its session before opening Logs. Select a saved source and click **Load logs**. To replace one, delete it and save the new configuration. Search phrases, local files and results are never saved by the viewer.
+Enter a unique source name and choose **Save source**. If you entered a key, **Save with API key** stores it in the encrypted vault, bound to the endpoint and index. Clear the key before saving to omit it. SSH sources reference a profile. Open its SSH session to enable loading. Select a saved source and click **Load logs**. To replace one, delete it and save the new configuration. Search phrases, local files and results are never saved by the viewer.
 
 ## Analyze selected events
 

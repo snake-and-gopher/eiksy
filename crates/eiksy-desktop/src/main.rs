@@ -120,6 +120,31 @@ async fn vault_unlock(
     })
     .await
 }
+/// Store the desktop layout separately from credentials and connection profiles.
+#[tauri::command]
+async fn session_layout(state: State<'_, Shared>, layout: Option<String>) -> Result<String> {
+    const KEY: &str = "desktop:session-layout-v1";
+    work(&state, move |d| {
+        if let Some(data) = layout {
+            if data.len() > 262144
+                || !serde_json::from_str::<Value>(&data).is_ok_and(|v| v.is_object())
+            {
+                return Err("Invalid or oversized session layout".into());
+            }
+            d.app
+                .storage
+                .set_secret(KEY, data.as_bytes())
+                .map_err(msg)?;
+            return Ok(data);
+        }
+        match d.app.storage.get_secret(KEY).map_err(msg)? {
+            Some(bytes) => String::from_utf8(bytes.to_vec()).map_err(msg),
+            None => Ok("{}".into()),
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 async fn vault_lock(state: State<'_, Shared>) -> Result<Value> {
     work(&state, |d| {
@@ -657,6 +682,7 @@ fn main() {
             overview,
             vault_unlock,
             vault_lock,
+            session_layout,
             profile_save,
             profile_remove,
             profile_auth,

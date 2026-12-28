@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, experiment/android-apk]
-    paths: ['scripts/build-version.mjs', 'android/**', 'crates/eiksy-core/src/agent/*.tsv', 'crates/eiksy-core/src/agent/*.txt', 'frontend/src/terminalSnapshot.js', 'frontend/src/sessionDirectory.js', 'frontend/public/logo.png', 'frontend/public/icon.png', 'frontend/src/terminalPicker.css', 'frontend/package*.json', '.github/workflows/android-preview.yml']
+    paths: ['scripts/build-version.mjs', 'android/**', 'crates/eiksy-core/src/agent/*.tsv', 'crates/eiksy-core/src/agent/*.txt', 'frontend/src/terminalSnapshot.js', 'frontend/src/sessionDirectory.js', 'frontend/public/brand/**', 'frontend/src/terminalPicker.css', 'frontend/package*.json', '.github/workflows/android-preview.yml']
 permissions:
   contents: read
 jobs:

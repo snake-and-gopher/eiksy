@@ -47,7 +47,7 @@ Use **Attach terminal text** inside a session chat to inspect recent commands. P
 
 ### Branding
 
-The Android build uses the [launcher mark](../frontend/public/icon.png) and [logo](../frontend/public/logo.png) from the checked-out GitHub revision. Changes to either file on main trigger a preview build. Install the new APK to refresh the artwork. The app needs no GitHub access at runtime.
+The Android build uses the [shared light and dark artwork](../frontend/public/brand) from the checked-out GitHub revision. Changes to these assets on main trigger a preview build. Install the new APK to refresh the artwork. The app needs no GitHub access at runtime.
 
 ### Version numbers
 

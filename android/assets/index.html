@@ -83,7 +83,7 @@
   <nav><button id="terminalTab">Terminal</button><button id="filesTab">SFTP</button><button id="aiTab">AI</button>
 </nav>
   <div id="terminal"><div id="screen"></div>
-    <div id="keys"><button id="selectOutput">Select</button><button id="ctrl">Ctrl</button><button>Esc</button><button>Tab</button><button>↑</button><button>↓</button><button>←</button><button>→</button></div>
+    <div id="keys"><button id="selectOutput">Select</button><button id="pasteOutput">Paste</button><button id="ctrl">Ctrl</button><button>Esc</button><button>Tab</button><button>↑</button><button>↓</button><button>←</button><button>→</button></div>
   </div>
   <div id="files" hidden>
     <div id="fileBrowser">
@@ -115,6 +115,12 @@
     <button id="ask">Send</button><button id="stop" hidden>Stop</button></div>
   </div>
 </section>
+<dialog id="pasteDialog" aria-labelledby="pasteTitle">
+  <h2 id="pasteTitle">Review paste</h2>
+  <small>Line breaks and tabs can run commands or trigger completion. Check before pasting.</small>
+  <textarea id="pasteText" aria-label="Text to paste" spellcheck="false" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
+  <div class="bar"><button id="cancelPaste">Cancel</button><button id="confirmPaste">Paste text</button></div>
+</dialog>
 <dialog id="selection" aria-label="Select terminal output">
   <div class="bar"><button id="selectAllOutput">Select all</button><button id="copyOutput">Copy</button><button id="exitSelection">Done</button></div>
   <textarea id="outputText" readonly wrap="off" spellcheck="false" aria-label="Terminal output"></textarea>

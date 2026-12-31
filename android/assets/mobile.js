@@ -134,6 +134,7 @@ $('about').onclick=()=>{
 $('closeAbout').onclick=()=>$('aboutDialog').close();
 $('project').onclick=()=>Eiksy.openProject();
 function goBack(){
+  if($('pasteDialog').open){closePaste();return true;}
   if(selectionDialog.open){closeSelection();return true;}
   if($('aboutDialog').open){$('aboutDialog').close();return true;}
   const picker=document.querySelector('dialog.terminal-picker[open]');
@@ -247,6 +248,38 @@ $('copyOutput').onclick=()=>{
   outputText.setSelectionRange(start,end);
   $('selectionHint').textContent=document.execCommand('copy')?'Copied to clipboard.':'Use Copy in the Android selection menu.';
 };
+function closePaste(){
+  $('pasteText').value='';
+  if($('pasteDialog').open)$('pasteDialog').close();
+}
+function pasteText(text){
+  if(!term||!text)return;
+  if(/[^\t\r\n\P{Cc}]/u.test(text)){
+    Eiksy.toast('Cannot paste terminal control characters.');
+    return;
+  }
+  control(false);
+  term.focus();
+  term.paste(text);
+}
+function pasteClipboard(){
+  if(!term)return;
+  const text=Eiksy.clipboardText();
+  if(!text){Eiksy.toast('No text available in the clipboard.');return;}
+  if(/[\r\n\t]/.test(text)){
+    $('pasteText').value=text;
+    $('pasteDialog').showModal();
+    return;
+  }
+  pasteText(text);
+}
+$('pasteDialog').oncancel=closePaste;
+$('cancelPaste').onclick=closePaste;
+$('confirmPaste').onclick=()=>{
+  const text=$('pasteText').value;
+  closePaste();
+  pasteText(text);
+};
 const screenArea=$('screen');
 screenArea.addEventListener('pointerdown',event=>{
   cancelPress();
@@ -355,6 +388,7 @@ const codes={Esc:'\x1b',Tab:'\t','↑':'\x1b[A','↓':'\x1b[B','←':'\x1b[D','�
 for(const key of $('keys').children){
   key.onmousedown=e=>e.preventDefault();
   key.onclick=()=>{
+    if(key.id==='pasteOutput'){pasteClipboard();return;}
     if(key.id==='selectOutput'){selectOutput();return;}
     if(key.id==='ctrl')control(!ctrl);
     else send(codes[key.textContent]);
@@ -655,6 +689,7 @@ function receive(event,value){
       discardExcerpt();
       document.querySelector('dialog.terminal-picker[open]')?.close();
       closeSelection();
+      closePaste();
       term?.dispose();
       term=null;
       $('screen').replaceChildren();

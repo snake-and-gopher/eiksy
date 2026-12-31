@@ -83,7 +83,7 @@
   <nav><button id="terminalTab">Terminal</button><button id="filesTab">SFTP</button><button id="aiTab">AI</button>
 </nav>
   <div id="terminal"><div id="screen"></div>
-    <div id="keys"><button id="ctrl">Ctrl</button><button>Esc</button><button>Tab</button><button>↑</button><button>↓</button><button>←</button><button>→</button></div>
+    <div id="keys"><button id="selectOutput">Select</button><button id="ctrl">Ctrl</button><button>Esc</button><button>Tab</button><button>↑</button><button>↓</button><button>←</button><button>→</button></div>
   </div>
   <div id="files" hidden>
     <div id="fileBrowser">
@@ -115,5 +115,10 @@
     <button id="ask">Send</button><button id="stop" hidden>Stop</button></div>
   </div>
 </section>
+<dialog id="selection" aria-label="Select terminal output">
+  <div class="bar"><button id="selectAllOutput">Select all</button><button id="copyOutput">Copy</button><button id="exitSelection">Done</button></div>
+  <textarea id="outputText" readonly wrap="off" spellcheck="false" aria-label="Terminal output"></textarea>
+  <small id="selectionHint" role="status"></small>
+</dialog>
 <script src="xterm.js"></script><script src="addon-fit.js"></script><script src="terminalSnapshot.js"></script><script src="chatContext.js"></script><script src="sessionDirectory.js"></script><script src="mobile.js"></script>
 </body></html>

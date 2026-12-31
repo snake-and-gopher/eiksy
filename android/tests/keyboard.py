@@ -174,6 +174,13 @@ assert tab_received.wait(5), f"Tab not received above IME: {top}, {before}, {aft
 
 shell("input","keyevent","BACK")
 time.sleep(1)
+tap(find("Select"))
+find("beta result")
+tap(find("Select all"))
+tap(find("Copy"))
+find("Copied to clipboard")
+tap(find("Done"))
+find("Ctrl")
 tap(next(n for n in screen() if n.get("text","")=="AI"))
 tap(find("Attach terminal text"))
 tap(find("second check"))

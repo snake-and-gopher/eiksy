@@ -113,3 +113,8 @@ header,nav,#keys{flex-shrink:0}
 [data-state]::before{content:"●";margin-right:6px;color:#aaa}
 [data-state="Online"]::before{color:#64d99a}
 [data-state="Connecting"]::before{color:var(--gold)}
+#keys #selectOutput{flex:none;color:var(--gold);font-size:13px}
+#selection[open]{display:flex;flex-direction:column;gap:8px;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;padding:8px;border:0;background:#101010;color:#f4f1ea}
+#selection button{flex:1;padding:5px}
+#copyOutput{color:var(--gold)}
+#outputText{flex:1;min-height:0;resize:none;white-space:pre;overflow:auto;user-select:text;-webkit-user-select:text;font-family:monospace;line-height:1.4;background:#080808;padding:6px}

@@ -1,3 +1,5 @@
+import {installSync} from './sync.js';
+import './sync.css';
 import {readLayout,writeLayout,addFolder,forget} from './layout';
 import {openLogs,type Item,type LogSession} from './logs';
 import {favoriteButton,sessionDirectory} from './sessionDirectory.js';
@@ -44,7 +46,7 @@ app.innerHTML = `
     <div class="sidebar-head"><span>AI chat</span><button id="provider" title="AI settings" aria-label="AI settings">⚙</button></div>
     <p>For commands, open AI inside a connected session.</p>
   </div>
-  <div class="side-bottom"><button id="history">History</button><button id="vault">Unlock</button></div>
+  <div class="side-bottom"><button id="sync">Sync</button><button id="history">History</button><button id="vault">Unlock</button></div>
 </aside>
 <main>
   <header><div id="tabs"></div><div id="actions"></div></header>
@@ -1290,3 +1292,35 @@ el('history').onclick=()=>{
   }).catch(error=>{list.textContent=String(error);});
 };
 showProfile(null);void refresh().catch(report);
+
+installSync({
+  button:el('sync'), notify:status,
+  ready:()=>layoutReady&&overview.storage==='unlocked',
+  call:(action,data)=>invoke('sync_request',{action,data}),
+  async local(){
+    const state=await invoke<Overview>('overview');
+    if(state.storage!=='unlocked')throw Error('Unlock your vault to sync.');
+    return state.profiles.map(p=>({
+      id:p.id,name:p.name,host:p.host,port:p.port,user:p.username,
+      favorite:pinned(p.id),folder:layout.locations.get(p.id)??''
+    }));
+  },
+  async apply(rows){
+    await pendingLayout;
+    const next=readLayout(writeLayout(layout));
+    for(const p of rows){
+      if(p.folder)next.locations.set(p.id,addFolder(next,p.folder));
+      else next.locations.delete(p.id);
+    }
+    const text=writeLayout(next);
+    if(new TextEncoder().encode(text).length>262144)throw Error('Folder layout too large.');
+    await invoke('sync_request',{action:'apply',data:rows});
+    await invoke('session_layout',{layout:text});
+    layout=next;
+    for(const p of rows){
+      if(p.favorite)localStorage.setItem(favoriteKey(p.id),'1');
+      else localStorage.removeItem(favoriteKey(p.id));
+    }
+    await refresh();
+  }
+});

@@ -11,8 +11,8 @@ xterm = frontend / 'node_modules/@xterm'
 
 def asset(route):
     name = route.request.url.split('localhost/')[1] or 'index.html'
-    if name in ('terminalSnapshot.js', 'sessionDirectory.js'):
-        body = (frontend / 'src' / name).read_text().replace('export function ', 'function ')
+    if name in ('terminalSnapshot.js', 'sessionDirectory.js', 'sync.js'):
+        body = (frontend / 'src' / name).read_text().replace('export ', '')
         return route.fulfill(body=body, content_type='text/javascript')
     for folder in (assets, frontend / 'src', frontend / 'public/brand', xterm / 'xterm/lib',
                    xterm / 'xterm/css', xterm / 'addon-fit/lib'):

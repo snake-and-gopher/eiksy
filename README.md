@@ -74,6 +74,8 @@ Raw command output stays local by default. You can share selected terminal lines
 
 ## Connections and credentials
 
+[Sync SSH profiles between Desktop and Android](docs/synchronization.md) using encrypted files or HTTPS WebDAV.
+
 - **SSH** supports passwords, private keys, SSH agents, ProxyJump and Kerberos on Linux and Windows. Use local TCP forwarding or a SOCKS5 proxy for the lifetime of a session.
 - **PostgreSQL, MySQL and MongoDB** support direct connections and SSH tunnels. Use a read-only database account for exploration. Confirmed queries run with your account's privileges.
 - **Desktop vault** protects credentials with a master password and the OS credential store. Only one process can write to the shared workspace at a time.

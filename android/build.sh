@@ -21,14 +21,15 @@ xt=../frontend/node_modules/@xterm
 cp ../crates/eiksy-core/src/agent/{policy.tsv,session.txt,terminal.txt,files.txt} "$out/assets/"
 sed 's/^export function /function /' ../frontend/src/terminalSnapshot.js >"$out/assets/terminalSnapshot.js"
 sed 's/^export function /function /' ../frontend/src/sessionDirectory.js >"$out/assets/sessionDirectory.js"
-cp ../frontend/src/terminalPicker.css "$out/assets/"
+sed 's/^export //' ../frontend/src/sync.js >"$out/assets/sync.js"
+cp ../frontend/src/sync.css ../frontend/src/terminalPicker.css "$out/assets/"
 cp assets/* "$xt"/xterm/lib/xterm.js "$xt"/xterm/css/xterm.css "$xt"/addon-fit/lib/addon-fit.js "$out/assets/"
 cp ../frontend/public/brand/{logo,compact}-dark.svg "$out/assets/"
 cp "$xt/xterm/LICENSE" "$out/assets/xterm-license.txt"
 cp "$xt/addon-fit/LICENSE" "$out/assets/fit-license.txt"
 unzip -p build/ssh.jar 'META-INF/LICENSE*' >"$out/assets/jsch-license.txt"
 java -cp build/bc.jar org.bouncycastle.LICENSE >"$out/assets/bc-license.txt"
-java -jar build/ecj.jar -proc:none -1.8 -encoding UTF-8 -bootclasspath "$platform:$tools/core-lambda-stubs.jar" -classpath build/ssh.jar -d "$out/classes" src/*.java
+java -jar build/ecj.jar -proc:none -1.8 -encoding UTF-8 -bootclasspath "$platform:$tools/core-lambda-stubs.jar" -classpath build/ssh.jar:build/bc.jar -d "$out/classes" src/*.java
 (cd "$out/classes" && zip -qr ../app.jar .)
 for dep in ssh bc; do
   cp build/$dep.jar "$out/$dep.jar"

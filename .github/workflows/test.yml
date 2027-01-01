@@ -20,6 +20,7 @@ jobs:
       - run: npm ci --prefix frontend
       - run: npm run build --prefix frontend
       - run: node frontend/tests/sessionDirectory.test.mjs
+      - run: node frontend/tests/sync.test.mjs
       - run: node --experimental-strip-types frontend/tests/layout.test.mjs
       - run: node --experimental-strip-types frontend/tests/logEntries.test.mjs
       - name: Desktop and mobile SFTP layout and file review

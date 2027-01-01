@@ -268,7 +268,87 @@ public final class SessionService extends Service {
         return location;
     }
 
+    private int archiveId;
+    private String archiveBody,archivePass;
+    private void syncReply(int request,Object value,String error){
+        runOnUiThread(()->{
+            if(!destroyed)page.evaluateJavascript("window.syncReply("+request+","+
+                JSONObject.quote(String.valueOf(value))+","+JSONObject.quote(error)+")",null);
+        });
+    }
+    private void archiveResult(int code,int result,Intent data){
+        int request=archiveId;
+        String body=archiveBody,pass=archivePass;
+        archiveBody=archivePass=null;
+        Uri uri=data==null?null:data.getData();
+        if(result!=Activity.RESULT_OK||uri==null||!"content".equals(uri.getScheme())){
+            syncReply(request,null,"Cancelled.");return;
+        }
+        background.execute(()->{
+            try{
+                if(code==4){
+                    try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                        out.write(body.getBytes(StandardCharsets.US_ASCII));
+                    }
+                    syncReply(request,JSONObject.quote("Selected document"),"");
+                }else{
+                    byte[] bytes=read(getContentResolver().openInputStream(uri),SyncArchive.LIMIT);
+                    String text=SyncArchive.crypt(pass,new String(bytes,StandardCharsets.US_ASCII),false);
+                    syncReply(request,JSONObject.quote(text),"");
+                }
+            }catch(Exception e){syncReply(request,null,"Check document access, archive and passphrase.");}
+        });
+    }
+    private Object dav(JSONObject args,boolean put) throws Exception {
+        URL url=new URL(args.getString("url"));
+        if(!url.getProtocol().equals("https")||url.getUserInfo()!=null||url.getQuery()!=null||
+                url.getRef()!=null||!url.getPath().endsWith(".eiksy"))throw new IOException("Invalid WebDAV URL.");
+        HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
+        c.setConnectTimeout(12000);c.setReadTimeout(30000);
+        c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+        String login=args.getString("user")+":"+args.getString("password");
+        c.setRequestProperty("Authorization","Basic "+Base64.getEncoder().encodeToString(login.getBytes(StandardCharsets.UTF_8)));
+        try{
+            if(put){
+                String tag=args.getString("etag");
+                byte[] body=SyncArchive.crypt(args.getString("pass"),args.getString("text"),true).getBytes(StandardCharsets.US_ASCII);
+                c.setRequestMethod("PUT");c.setDoOutput(true);
+                c.setRequestProperty("Content-Type","application/octet-stream");
+                c.setRequestProperty(tag.isEmpty()?"If-None-Match":"If-Match",tag.isEmpty()?"*":tag);
+                c.setFixedLengthStreamingMode(body.length);
+                try(OutputStream out=c.getOutputStream()){out.write(body);}
+            }
+            int code=c.getResponseCode();
+            if(code==404&&!put)return null;
+            if(code==412)throw new IOException("Remote file changed. Sync again.");
+            if(code<200||code>204)throw new IOException("WebDAV HTTP "+code);
+            if(put)return null;
+            String tag=c.getHeaderField("ETag");
+            String body=new String(read(c.getInputStream(),SyncArchive.LIMIT),StandardCharsets.US_ASCII);
+            return new JSONObject().put("etag",tag==null?"":tag).put("text",SyncArchive.crypt(args.getString("pass"),body,false));
+        }finally{c.disconnect();}
+    }
+    private void applyDirectory(JSONArray rows) throws Exception {
+        SharedPreferences sessions=getSharedPreferences("sessions",MODE_PRIVATE);
+        SharedPreferences.Editor edit=sessions.edit();
+        SharedPreferences.Editor stars=getSharedPreferences("favorites",MODE_PRIVATE).edit();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            String id=row.getString("id");
+            String old=sessions.getString(id,null);
+            JSONObject p=old==null?new JSONObject().put("id",id).put("host",row.getString("host"))
+                .put("port",row.getInt("port")).put("user",row.getString("user"))
+                .put("useKey",false).put("secret",""):new JSONObject(old);
+            for(String key:new String[]{"host","port","user"})
+                if(!p.get(key).equals(row.get(key)))throw new IOException("Endpoint conflict. Local credentials kept.");
+            p.put("name",row.getString("name")).put("folder",row.getString("folder"));
+            edit.putString(id,p.toString());
+            stars.putBoolean(id,row.getBoolean("favorite"));
+        }
+        if(!edit.commit()||!stars.commit())throw new IOException("Cannot save sessions.");
+    }
     void result(int code,int result,Intent data){
+        if(code==4||code==5){archiveResult(code,result,data);return;}
         if(code==3){
             Remote r=uploadOwner;
             if(r==null||r!=active)return;
@@ -333,6 +413,45 @@ public final class SessionService extends Service {
     }
 
     public final class Bridge {
+        @JavascriptInterface public void syncRequest(int request,String action,String parameters){
+            background.execute(()->{
+                try{
+                    JSONObject data=new JSONObject(parameters);
+                    SharedPreferences prefs=getSharedPreferences("sync",MODE_PRIVATE);
+                    Object result=null;
+                    switch(action){
+                        case "load":
+                            String saved=prefs.getString("state","");
+                            if(!saved.isEmpty())result=Secrets.open("sync:v1",saved);
+                            break;
+                        case "save":
+                            if(!prefs.edit().putString("state",Secrets.seal("sync:v1",parameters)).commit())throw new IOException();
+                            break;
+                        case "apply":applyDirectory(data.getJSONArray("rows"));break;
+                        case "pull":case "push":result=dav(data,action.equals("push"));break;
+                        case "import":case "export":
+                            boolean export=action.equals("export");
+                            String pass=data.getString("pass");
+                            String archive=export?SyncArchive.crypt(pass,data.getString("text"),true):null;
+                            runOnUiThread(()->{
+                                if(current!=Workspace.this||screen==null||picker!=null){syncReply(request,null,"File picker unavailable.");return;}
+                                archiveBody=archive;archivePass=export?null:pass;archiveId=request;
+                                Intent intent=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
+                                    .addCategory(Intent.CATEGORY_OPENABLE).setType(export?"application/octet-stream":"*/*");
+                                if(export)intent.putExtra(Intent.EXTRA_TITLE,"sessions.eiksy");
+                                try{startActivityForResult(intent,export?4:5);}
+                                catch(Exception e){picker=null;archiveBody=archivePass=null;syncReply(request,null,"File picker unavailable.");}
+                            });
+                            return;
+                        default:throw new IOException();
+                    }
+                    syncReply(request,result,"");
+                }catch(Exception e){
+                    String info=e.getMessage();
+                    syncReply(request,null,e instanceof IOException&&info!=null&&info.matches("^(WebDAV HTTP |Remote file changed|Wrong passphrase|Endpoint conflict|Archive exceeds).*")?info:"Sync failed. Check storage, network and WebDAV settings.");
+                }
+            });
+        }
         @JavascriptInterface public String version(){
             try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
             catch(android.content.pm.PackageManager.NameNotFoundException e){return "Version unavailable";}
@@ -473,6 +592,7 @@ public final class SessionService extends Service {
             try{
                 JSONObject profile=new JSONObject().put("id",id).put("name",name).put("host",host)
                     .put("port",port).put("user",user).put("useKey",useKey);
+                if(getSharedPreferences("sessions",MODE_PRIVATE).contains(id))profile.put("folder",storedProfile(id).optString("folder"));
                 if(useKey && rememberKey){
                     byte[] key=loadKey(selected,reuse?id:"");
                     try{

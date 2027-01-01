@@ -33,6 +33,45 @@ final class TextFile {
             return out.toByteArray();
         }
     }
+    static void validate(String name) throws IOException {
+        if(!name.startsWith("/") || name.endsWith("/") || name.contains("//") ||
+                name.matches(".*[\\p{Cc}\\p{Cf}].*") || name.contains("\n") || name.contains("\r"))
+            throw new IOException("Use an absolute file path.");
+        for(String part:name.split("/"))
+            if(part.equals(".")||part.equals(".."))throw new IOException("Invalid path component.");
+    }
+    TextFile(String name) throws IOException {
+        validate(name);
+        path=literal(name);
+        text="";
+        newline="\n";
+    }
+    static void upload(ChannelSftp s,String name,InputStream in) throws Exception {
+        validate(name);
+        create(s,literal(name),in);
+    }
+    // Publish only a completed private file. POSIX rename would silently overwrite a racing writer.
+    private static void create(ChannelSftp s,String path,InputStream in) throws Exception {
+        try{
+            s.lstat(path);
+            throw new IOException("File already exists. Choose another name.");
+        }catch(com.jcraft.jsch.SftpException e){
+            if(e.id!=ChannelSftp.SSH_FX_NO_SUCH_FILE)throw e;
+        }
+        boolean link="1".equals(s.getExtension("hardlink@openssh.com"));
+        if(!link && s.getExtension("posix-rename@openssh.com")!=null)
+            throw new IOException("Server does not support safe creation without overwriting.");
+        String tmp=path.substring(0,path.lastIndexOf('/')+1)+".eiksy-"+UUID.randomUUID();
+        s.put(new ByteArrayInputStream(new byte[0]),tmp);
+        try{
+            s.chmod(0600,tmp);
+            s.put(in,tmp);
+            if(link)s.hardlink(tmp,path);
+            else{s.rename(tmp,path);return;}
+        }finally{
+            try{s.rm(tmp);}catch(Exception ignored){}
+        }
+    }
     TextFile(ChannelSftp s,String name) throws Exception {
         path=literal(name);
         original=read(s,path);
@@ -46,6 +85,11 @@ final class TextFile {
     void save(ChannelSftp s,String value) throws Exception {
         byte[] bytes=value.replace("\r\n","\n").replace("\n",newline).getBytes(StandardCharsets.UTF_8);
         if(bytes.length>LIMIT)throw new IOException("Editor limit is 1 MiB.");
+        if(original==null){
+            create(s,path,new ByteArrayInputStream(bytes));
+            original=bytes;
+            return;
+        }
         if(s.getExtension("posix-rename@openssh.com")==null)
             throw new IOException("Server does not support safe file replacement.");
         String tmp=path.substring(0,path.lastIndexOf('/')+1)+".eiksy-"+UUID.randomUUID();

@@ -46,3 +46,11 @@ Results show up to 500 rows or 4 MiB per result set. MongoDB cursor output shows
 Use **AI query builder** in **Execute** to describe a read-only query. Optionally select a table in Tree for schema context. Review the data before sending, then insert or discard the suggestion. Only **Run** executes the query after confirmation.
 
 Unlock the vault and configure AI to use **Draft query** or **Analyze**. Drafting shares the selected object's name and columns. Analysis shares up to 20 rows of the last result set. Both show the question and context before sending to the configured provider (32 KiB context limit). Review for sensitive data. Database AI has no execution tools or chat history. Treat every suggestion as untrusted and check it before running.
+
+## SFTP files
+
+Drop files onto the SFTP browser or a folder, or choose **Upload**. Review the destination and list before starting. Each transfer supports up to 16 MiB. The queue stops on the first error. Existing files are not overwritten. Filter by name or right-click a folder or file for its actions.
+
+Choose **New text file** or **Edit text** for UTF-8 files up to 1 MiB. The editor includes line numbers, syntax highlighting and an inline **Diff**. Saving checks the server version and file ownership. A save uses a temporary sibling and two SFTP renames. The path can be briefly unavailable. A disconnected save can leave a hidden `.eiksy-*.original` backup. ACLs, extended attributes and hard links may change.
+
+Ask the session agent for an absolute path and a specific operation. Example: `Replace port=80 with port=8080 in /tmp/demo.conf`. Eiksy opens a proposal for review. An edit must match exactly once and requires a separate save. **Attach to AI** previews the selection or entire file for one analysis request. Remove secrets before sending.

@@ -24,7 +24,7 @@ sign() {
   "$tools/zipalign" -c 4 "$2"
   sha256sum "$2"
 }
-sign build/aligned.apk build/eiksy-android-preview.apk
+sign build/aligned.apk build/eiksy-android.apk
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   sign build/previous-aligned.apk build/previous.apk
   if [[ $key == "$temp/preview.jks" ]]; then

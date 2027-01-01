@@ -90,7 +90,7 @@ jobs:
       - name: Verify complete bundle and generate checksums
         working-directory: release-assets
         run: |
-          for file in eiksy-linux-amd64 eiksy-cli-linux-amd64 eiksy-windows-amd64.exe eiksy-cli-windows-amd64.exe eiksy-android-preview.apk; do
+          for file in eiksy-linux-amd64 eiksy-cli-linux-amd64 eiksy-windows-amd64.exe eiksy-cli-windows-amd64.exe eiksy-android.apk; do
             test -s "$file"
           done
           sha256sum eiksy-* > SHA256SUMS

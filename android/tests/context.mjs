@@ -11,7 +11,7 @@ function boot(profile){
     append(...items){this.children.push(...items)},insertBefore(){},querySelector(){return null}});
   const get=id=>fields[id]??=create();
   const Eiksy={
-     utilities:()=>'{}',fontSize:()=>11,profiles:()=>'[]',sessions:()=>'[]',trustNew:()=>false,
+     version:()=>'0.2.1',utilities:()=>'{}',fontSize:()=>11,profiles:()=>'[]',sessions:()=>'[]',trustNew:()=>false,
     toast:value=>toasts.push(value),saveAI:()=>true,notificationsNeeded:()=>false,permissions:()=>'{}',
     forgetKey(){},profileSecret:()=>'',chat:id=>store.get(id)||'[]',
     saveChat(id,value){store.set(id,value);return true},
@@ -24,6 +24,7 @@ function boot(profile){
   vm.runInContext(fs.readFileSync(new URL('../../frontend/src/sessionDirectory.js',import.meta.url),'utf8').replace(/^export function /gm,'function '),ctx);
   for(const file of ['chatContext.js','mobile.js'])
     vm.runInContext(fs.readFileSync(new URL('../assets/'+file,import.meta.url),'utf8'),ctx);
+  assert.equal(get('address').textContent,'0.2.1');
   get('settingsTab').onclick();
   const notifications=get('notifications');
   assert.equal(notifications.disabled,true);

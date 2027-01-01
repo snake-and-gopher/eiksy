@@ -193,7 +193,7 @@ impl RuntimeSessionHost {
     ) -> Result<Option<RuntimeSftpEvent>, RuntimeHostError> {
         Ok(self.require_sftp_attached(id)?.try_recv_event()?)
     }
-    fn require_sftp_attached(&self, id: &str) -> Result<&RuntimeSftpWorker, RuntimeHostError> {
+    pub fn require_sftp_attached(&self, id: &str) -> Result<&RuntimeSftpWorker, RuntimeHostError> {
         let worker = self.sftp.get(id).ok_or(RuntimeHostError::SessionNotFound)?;
         if !self.attachments.contains(id) {
             return Err(RuntimeHostError::NotAttached);

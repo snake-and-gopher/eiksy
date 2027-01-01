@@ -5,6 +5,8 @@ for(const image of document.querySelectorAll('img[data-label]')){
   image.addEventListener('load',loaded);
   if(image.complete)loaded();
 }
+const appVersion=Eiksy.version();
+$('address').textContent=appVersion;
 let term, fit, ctrl=false, path='.', loaded=false;
 let savedKey='',profileId='', font=Eiksy.fontSize();
 let live=[];
@@ -128,12 +130,13 @@ function edit(p={},connecting=false){
   if(!connecting||!$('submit').disabled)$('notice').textContent=saved===null?'Cannot unlock saved credentials. Enter them again.':'';
 }
 $('about').onclick=()=>{
-  $('version').textContent='Android · '+Eiksy.version();
+  $('version').textContent='Android · '+appVersion;
   $('aboutDialog').showModal();
 };
 $('closeAbout').onclick=()=>$('aboutDialog').close();
 $('project').onclick=()=>Eiksy.openProject();
 function goBack(){
+  if($('fileDialog').open){cancelName();return true;}
   if($('pasteDialog').open){closePaste();return true;}
   if(selectionDialog.open){closeSelection();return true;}
   if($('aboutDialog').open){$('aboutDialog').close();return true;}
@@ -186,7 +189,7 @@ function tab(id){
   }
   if(id==='terminal')requestAnimationFrame(fitTerminal);
   if(id==='ai')$('chat').scrollTop=$('chat').scrollHeight;
-  if(id==='files'&&!loaded)list('.');
+  if(id==='files'&&!loaded&&$('filePane').hidden&&!uploading)list(path);
 }
 for(const key of ['terminal','files','ai'])$(key+'Tab').onclick=()=>tab(key);
 let frame;
@@ -395,38 +398,149 @@ for(const key of $('keys').children){
     term.focus();
   };
 }
+let uploading=false,destination='',creating=false,proposal=null;
+function transfer(note,busy=false){
+  uploading=busy;
+  $('transfer').textContent=note;
+  for(const id of ['upload','createFile','up','refresh'])$(id).disabled=busy||!loaded;
+  $('listing').inert=busy;
+  if(path==='/')$('up').disabled=true;
+}
 function list(dir){
+  loaded=false;
+  $('listing').replaceChildren();
   $('count').textContent='Loading…';
+  transfer($('transfer').textContent,uploading);
   Eiksy.list(dir);
 }
 $('refresh').onclick=()=>list(path);
 $('up').onclick=()=>list(path.replace(/\/[^/]*$/,'')||'/');
+function filterFiles(){
+  const q=$('filterFiles').value.trim().toLowerCase();
+  let count=0;
+  for(const row of $('listing').children){
+    row.hidden=!row.firstChild.textContent.toLowerCase().includes(q);
+    if(!row.hidden)count++;
+  }
+  const total=$('listing').childElementCount;
+  $('count').textContent=!total?'Empty folder':!count?'No matching files':count+(q?' of '+total:'')+' entries'+(total>=1000?' · first 1,000 only':'');
+}
+$('filterFiles').oninput=filterFiles;
 function files([dir,entries]){
   loaded=true;
+  if(path!==dir)$('filterFiles').value='';
   path=dir;
   $('path').textContent=dir;
-  $('count').textContent=entries.length>=1000?'First 1000 entries':entries.length+' entries';
+  $('path').scrollLeft=$('path').scrollWidth;
+  transfer($('transfer').textContent,uploading);
   $('listing').replaceChildren();
   entries.sort((a,b)=>Number(b[1])-Number(a[1])||a[0].localeCompare(b[0]));
   for(const [name,folder,size] of entries){
     const row=document.createElement('button');
-    row.textContent=name;
+    const label=document.createElement('span');
+    label.textContent=name;row.append(label);
+    row.title=name;
+    row.className=folder?'folder':'document';
     const detail=document.createElement('small');
-    detail.textContent=folder?'›':size.toLocaleString()+' B';
+    detail.textContent=folder?'›':size<1024?size+' B':size<1048576?(size/1024).toFixed(1)+' KiB':(size/1048576).toFixed(1)+' MiB';
     row.append(detail);
     const full=dir.replace(/\/$/,'')+'/'+name;
-    row.onclick=()=>folder?list(full):selectFile(full,name);
+    row.onclick=()=>{
+      transfer('');
+      if(folder)list(full);else selectFile(full,name);
+    };
     $('listing').append(row);
   }
-  $('files').scrollTop=0;
+  filterFiles();
+  if($('filePane').hidden)$('files').scrollTop=0;
 }
+function nameDialog(dir,upload,name=''){
+  destination=dir;
+  $('fileTitle').textContent=upload?'Upload to server':'New text file';
+  $('directoryName').textContent=dir;
+  $('newName').value=name;
+  $('confirmName').textContent=upload?'Upload':'Open editor';
+  $('nameError').textContent='Existing files will not be overwritten.';
+  $('fileDialog').showModal();
+  $('newName').focus();
+}
+function cancelName(){
+  if(uploading){Eiksy.upload('');transfer('Upload cancelled.');}
+  $('fileDialog').close();
+}
+$('cancelName').onclick=cancelName;
+$('fileDialog').oncancel=cancelName;
+$('confirmName').onclick=()=>{
+  const name=$('newName').value;
+  if(!name.trim()||name==='.'||name==='..'||/[\/\p{Cc}\p{Cf}]/u.test(name)){
+    $('nameError').textContent='Enter a single file name without slashes or control characters.';
+    return;
+  }
+  const full=destination.replace(/\/$/,'')+'/'+name;
+  $('fileDialog').close();
+  if(uploading){
+    transfer('Uploading '+name+'…',true);
+    Eiksy.upload(full);
+  }else if(creating){
+    selectedFile=full;
+    $('filename').textContent=full;
+    fileStatus('Updating draft…',true);
+    Eiksy.newFile(full);
+  }else newText(full);
+};
+function newText(full){
+  selectFile(full,full);
+  creating=true;
+  $('download').hidden=true;
+  fileStatus('Opening…',true);
+  Eiksy.newFile(full);
+}
+$('createFile').onclick=()=>nameDialog(path,false);
+function chooseUpload(dir){
+  destination=dir;
+  transfer('Choose a document…',true);
+  Eiksy.chooseUpload();
+}
+$('upload').onclick=()=>chooseUpload(path);
+function fileProposal(file){
+  const item=message('agent',file.action+' · '+file.path);
+  const review=document.createElement('button');
+  review.textContent={read:'Open locally',edit:'Review change',create:'Review draft',download:'Review download',upload:'Choose local document'}[file.action];
+  item.append(review);
+  review.onclick=()=>{
+    if(working||uploading||dirty())return warn('Finish your current SFTP operation or save the draft first.');
+    leaveFile();
+    tab('files');
+    if(file.action==='upload'){chooseUpload(file.path);return;}
+    proposal=file;
+    if(file.action==='create'){newText(file.path);return;}
+    selectFile(file.path,file.path);
+    if(file.action!=='download')$('openText').click();
+  };
+}
+$('attachFile').onclick=()=>{
+  const editor=$('editor');
+  const text=editor.selectionStart===editor.selectionEnd?editor.value:editor.value.slice(editor.selectionStart,editor.selectionEnd);
+  if(!text.trim()||text.length>64000||/PRIVATE KEY/i.test(text))return fileStatus('Select up to 64,000 characters without private keys.');
+  if(!$('preview').hidden)return warn('Remove the previous AI attachment first.');
+  $('excerptNote').textContent='File excerpt · Review and redact before sending. Analysis only.';
+  $('excerpt').value=text;
+  $('preview').hidden=false;
+  $('ask').textContent='Send with text';
+  tab('ai');
+};
 let selectedFile='',baseline='',working=false;
 function fileStatus(note,busy=false){
   working=busy;
   $('fileStatus').textContent=note;
   $('editor').readOnly=busy;
+  $('renameDraft').hidden=!creating;
+  $('renameDraft').disabled=busy;
+  if(note)$('files').scrollTop=0;
   for(const id of ['openText','download','returnFiles'])$(id).disabled=busy;
-  $('saveFile').disabled=busy||$('editor').value===baseline;
+  $('attachFile').disabled=busy||!$('editor').value.trim();
+  $('saveFile').textContent=creating?'Create file':'Save changes';
+  $('saveFile').disabled=busy||(!creating&&$('editor').value===baseline);
 }
 function selectFile(full,name){
   selectedFile=full;
@@ -437,14 +551,20 @@ function selectFile(full,name){
   fileStatus('');
 }
 function dirty(){
-  return !$('editPane').hidden && $('editor').value!==baseline;
+  return !$('editPane').hidden && (creating||$('editor').value!==baseline);
 }
 function leaveFile(force=false){
   if(!force && working)return;
   if(!force && dirty() && $('returnFiles').textContent!=='Discard changes'){
     $('returnFiles').textContent='Discard changes';
+    fileStatus('Unsaved changes. Tap Discard changes to leave.');
     return;
   }
+  creating=false;proposal=null;
+  $('download').hidden=false;
+  $('originalFile').hidden=true;
+  $('originalFile').open=false;
+  $('originalFile').querySelector('pre').textContent='';
   Eiksy.closeEditor();
   $('returnFiles').textContent='‹ Files';
   $('filePane').hidden=$('editPane').hidden=true;
@@ -452,6 +572,11 @@ function leaveFile(force=false){
   $('editor').value=selectedFile=baseline=$('filename').textContent='';
   fileStatus('');
 }
+$('renameDraft').onclick=()=>{
+  const split=selectedFile.lastIndexOf('/');
+  nameDialog(selectedFile.slice(0,split)||'/',false,selectedFile.slice(split+1));
+  $('confirmName').textContent='Rename draft';
+};
 $('returnFiles').onclick=()=>leaveFile();
 $('openText').onclick=()=>{
   fileStatus('Opening…',true);
@@ -491,7 +616,9 @@ function syncPermissions(){
   const allowed=new Set(policy.allow.trim()?policy.allow.split(/[,\s]+/):Object.keys(utilities));
   for(const [name,patterns] of Object.entries(utilities)){
     const row=document.createElement('label');
-    row.textContent=name;
+    const label=document.createElement('span');
+    label.textContent=name;row.append(label);
+    row.title=name;
     const select=document.createElement('select');
     select.add(new Option('Ask every time','ask'));
     if(patterns.length)select.add(new Option('Auto · listed diagnostics','auto'));
@@ -693,6 +820,10 @@ function receive(event,value){
       term?.dispose();
       term=null;
       $('screen').replaceChildren();
+      $('fileDialog').close();
+      $('newName').value=destination='';
+      transfer('');
+      $('filterFiles').value='';
       leaveFile(true);
       $('listing').replaceChildren();
       $('question').value='';
@@ -705,7 +836,7 @@ function receive(event,value){
       busy(false);
       $('ask').disabled=$('login').hidden=false;
       $('session').hidden=$('disconnect').hidden=true;
-      $('address').textContent='Android preview';
+      $('address').textContent=appVersion;
       $('notice').textContent=value;
       $('path').textContent=path='.';
       loaded=false;
@@ -713,22 +844,54 @@ function receive(event,value){
       if(connected)showSessions(value);
       break;
     }
+    case 'fileProposal': fileProposal(JSON.parse(value));break;
+    case 'uploadName': nameDialog(destination,true,value);break;
+    case 'transfer': transfer(value);break;
+    case 'uploaded':
+      transfer('Uploaded '+value);
+      $('filterFiles').value='';
+      list(value.slice(0,value.lastIndexOf('/'))||'/');
+      break;
     case 'editor':
+      if(creating&&!$('editPane').hidden){
+        fileStatus('Draft renamed · Not saved');
+        break;
+      }
       $('fileActions').hidden=true;
       $('editPane').hidden=false;
       $('editor').value=value;
       baseline=$('editor').value;
-      fileStatus('');
+      fileStatus(creating?'New draft · Not saved':'');
+      if(proposal?.action==='create'){
+        $('editor').value=proposal.text;
+        fileStatus('Review this draft before creating the file.');
+      }else if(proposal?.action==='edit'){
+        const {find,text}=proposal;
+        const at=baseline.indexOf(find);
+        if(at<0||baseline.lastIndexOf(find)!==at)fileStatus('Expected text was missing or ambiguous. Nothing changed.');
+        else{
+          $('originalFile').hidden=false;
+          $('originalFile').querySelector('pre').textContent=baseline;
+          $('editor').value=baseline.slice(0,at)+text+baseline.slice(at+find.length);
+          $('editor').setSelectionRange(at,at+text.length);
+          fileStatus('Review the proposed edit before saving.');
+        }
+      }
+      proposal=null;
       break;
     case 'saved':
+      creating=false;
+      $('download').hidden=false;
+      $('originalFile').hidden=true;
+      $('originalFile').querySelector('pre').textContent='';
       baseline=$('editor').value;
       $('returnFiles').textContent='‹ Files';
-      list(path);
+      list(selectedFile.slice(0,selectedFile.lastIndexOf('/'))||'/');
       fileStatus(value);
       break;
     case 'fileStatus': fileStatus(value);break;
     case 'files': files(JSON.parse(value));break;
-    case 'fileError': $('count').textContent=value;break;
+    case 'fileError': $('count').textContent=value;$('refresh').disabled=false;break;
     case 'command': remember(event,value);recordCommand(value);break;
     case 'answer':
       pending?.remove();

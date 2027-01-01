@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="terminalPicker.css">
 </head>
 <body>
-<header><img class="brand-logo" data-label="Eiksy logo" src="compact-dark.svg" alt="Eiksy"><span id="address">Android preview</span><button id="disconnect" hidden>Close</button></header>
+<header><img class="brand-logo" data-label="Eiksy logo" src="compact-dark.svg" alt="Eiksy"><span id="address"></span><button id="disconnect" hidden>Close</button></header>
 <div id="live" hidden></div>
 <small id="warning" hidden></small>
 <main id="sessions">
@@ -87,27 +87,31 @@
   </div>
   <div id="files" hidden>
     <div id="fileBrowser">
-    <div class="bar"><button id="up">↑ Up</button><code id="path">.</code><button id="refresh">Reload</button></div>
+    <div class="bar"><button id="up" aria-label="Parent folder">↑</button><code id="path">.</code><button id="refresh" aria-label="Reload folder">↻</button></div>
+    <div class="bar file-buttons"><button id="upload">↑ Upload</button><button id="createFile">＋ New text file</button></div>
+    <small id="transfer" role="status"></small>
+    <input type="search" id="filterFiles" placeholder="Filter files and folders" aria-label="Filter files and folders" autocomplete="off">
     <small id="count"></small><div id="listing"></div></div>
     <div id="filePane" hidden>
-      <button id="returnFiles">‹ Files</button>
+      <div class="bar"><button id="returnFiles">‹ Files</button><button id="download">Download</button></div>
       <h2 id="filename"></h2>
+      <small id="fileStatus" role="status"></small>
       <div id="fileActions">
         <button id="openText" class="primary">Open in text editor</button>
-        <button id="download">Download</button>
       </div>
       <div id="editPane" hidden>
+        <button id="renameDraft" hidden>Change name</button>
+        <details id="originalFile" hidden><summary>Show original</summary><pre></pre></details>
         <textarea id="editor" aria-label="File contents" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
-        <button class="primary" id="saveFile">Save changes</button>
+        <div class="bar file-buttons"><button id="attachFile">Attach to AI</button><button class="primary" id="saveFile">Save changes</button></div>
       </div>
-      <small id="fileStatus" role="status"></small>
     </div>
   </div>
   <div id="ai" hidden>
     <div class="bar"><button id="attach">Attach terminal text</button><button id="clearChat" hidden>Clear chat</button></div>
     <div id="preview" hidden>
       <small id="excerptNote"></small>
-      <textarea id="excerpt" maxlength="64000" aria-label="Terminal excerpt" spellcheck="false" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
+      <textarea id="excerpt" maxlength="64000" aria-label="Text to share" spellcheck="false" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
       <button id="removeExcerpt">Remove</button>
     </div>
     <div id="chat" role="log" aria-label="Eiksy chat"></div>
@@ -115,6 +119,13 @@
     <button id="ask">Send</button><button id="stop" hidden>Stop</button></div>
   </div>
 </section>
+<dialog id="fileDialog" aria-labelledby="fileTitle">
+  <h2 id="fileTitle">New text file</h2>
+  <small id="directoryName"></small>
+  <label>File name<input id="newName" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <small id="nameError" role="alert"></small>
+  <div class="bar file-buttons"><button id="cancelName">Cancel</button><button class="primary" id="confirmName">Continue</button></div>
+</dialog>
 <dialog id="pasteDialog" aria-labelledby="pasteTitle">
   <h2 id="pasteTitle">Review paste</h2>
   <small>Line breaks and tabs can run commands or trigger completion. Check before pasting.</small>

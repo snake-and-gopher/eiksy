@@ -124,3 +124,29 @@ header,nav,#keys{flex-shrink:0}
 #pasteDialog .bar{justify-content:flex-end;margin:10px 0 0}
 #confirmPaste{color:var(--gold)}
 @media(max-width:360px){#keys button{padding-inline:2px;font-size:12px}}
+#fileDialog{width:min(94vw,460px);background:#161616;color:#f4f1ea;border:1px solid #515151;border-radius:16px;padding:16px}
+#directoryName,#transfer,#fileStatus{overflow-wrap:anywhere;margin-bottom:10px}
+#transfer:empty,#fileStatus:empty{display:none}
+#nameError{margin-bottom:12px}
+.file-buttons button{flex:1;min-width:0;padding:9px 4px;font-size:14px;margin:0}
+#fileBrowser #path{overflow:auto;white-space:nowrap;text-overflow:clip;direction:ltr;color:#eee4ce}
+#fileBrowser :is(#up,#refresh){width:44px;font-size:19px;padding:5px;color:var(--gold)}
+#upload,#download,#attachFile{color:var(--gold)}
+#filePane>.bar{justify-content:space-between}
+#filterFiles{background:#131313;margin-bottom:10px}
+#listing button{font-size:15px;min-height:50px;gap:9px;color:#f4f1ea}
+#listing small{margin-left:auto}
+#listing .folder{color:var(--gold)}
+#listing button::before{content:'';flex:none;width:13px;height:16px;border:1.5px solid currentColor;border-radius:3px;opacity:.8}
+#listing .folder::before{width:17px;height:12px;box-shadow:0 -4px 0 -2px currentColor}
+#listing .folder small{font-size:20px}
+#originalFile pre{overflow:auto;max-height:25vh}
+#editor{display:block;height:clamp(110px,calc(100dvh - 390px),54vh);margin-bottom:8px}
+#editPane .file-buttons{position:sticky;bottom:0;background:#080808;padding:5px 0}
+#filePane .bar button,#fileDialog button{min-height:44px}
+.message button{margin-top:8px;max-width:100%;color:var(--gold)}
+#listing span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-width:0}
+#renameDraft{padding:6px 10px;margin-bottom:6px;min-height:40px}
+#fileBrowser .file-buttons{margin-bottom:8px}
+#filePane h2{font-size:16px}
+#fileDialog{max-height:92dvh;overflow:auto}

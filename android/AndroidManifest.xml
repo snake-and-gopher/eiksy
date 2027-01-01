@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application android:allowBackup="false" android:enableOnBackInvokedCallback="false" android:usesCleartextTraffic="false"
-        android:label="Eiksy Preview" android:icon="@drawable/icon"
+        android:label="Eiksy" android:icon="@drawable/icon"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <service android:name=".SessionService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Maintain user-initiated interactive SSH shells while switching apps"/>

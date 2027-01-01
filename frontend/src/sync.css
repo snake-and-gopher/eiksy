@@ -1,0 +1,11 @@
+dialog.sync-dialog{background:#161616;color:#f4f1ea;border:1px solid #514631;border-radius:16px;max-width:96vw;width:510px;max-height:92vh;overflow:auto;padding:18px;overflow-wrap:anywhere}
+.sync-dialog header,.sync-dialog fieldset>div{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;border:none;padding:0;margin:0}
+.sync-dialog h2,.sync-dialog h3{margin:0;color:var(--gold)}
+.sync-dialog h3{margin-top:18px}
+.sync-dialog fieldset{padding:0;margin:0;min-width:0;border:0}
+.sync-dialog label,.sync-dialog small,.sync-dialog p{display:block;font-size:13px;color:#bcb7ac;line-height:1.5;margin:10px 0}
+.sync-dialog input,.sync-dialog select{display:block;width:100%;min-width:0;margin-top:4px;padding:9px}
+.sync-dialog button{padding:9px 12px;min-height:38px}
+.sync-dialog section button{margin:12px 6px 0 0}
+.sync-dialog [data-now],.sync-dialog section button:last-child{color:#17130b;background:var(--gold);font-weight:600}
+.sync-dialog [role=status]{color:var(--gold)}

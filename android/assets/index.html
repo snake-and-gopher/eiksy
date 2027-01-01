@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="xterm.css">
 <link rel="stylesheet" href="mobile.css">
 <link rel="stylesheet" href="terminalPicker.css">
+<link rel="stylesheet" href="sync.css">
 </head>
 <body>
 <header><img class="brand-logo" data-label="Eiksy logo" src="compact-dark.svg" alt="Eiksy"><span id="address"></span><button id="disconnect" hidden>Close</button></header>
@@ -24,6 +25,7 @@
 </main>
 <main id="settings" hidden>
   <button id="about">About</button>
+  <button id="sync">Sync</button>
   <h1>Settings</h1>
   <dialog id="aboutDialog" aria-labelledby="aboutTitle">
     <h2 id="aboutTitle">About Eiksy</h2>
@@ -137,5 +139,5 @@
   <textarea id="outputText" readonly wrap="off" spellcheck="false" aria-label="Terminal output"></textarea>
   <small id="selectionHint" role="status"></small>
 </dialog>
-<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="terminalSnapshot.js"></script><script src="chatContext.js"></script><script src="sessionDirectory.js"></script><script src="mobile.js"></script>
+<script src="xterm.js"></script><script src="addon-fit.js"></script><script src="terminalSnapshot.js"></script><script src="chatContext.js"></script><script src="sessionDirectory.js"></script><script src="sync.js"></script><script src="mobile.js"></script>
 </body></html>

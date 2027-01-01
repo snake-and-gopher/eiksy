@@ -24,6 +24,7 @@ mod database;
 mod download;
 mod forwarding;
 mod logs;
+mod sync;
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, String>;
@@ -713,6 +714,7 @@ fn main() {
             vault_unlock,
             vault_lock,
             session_layout,
+            sync::sync_request,
             profile_save,
             profile_remove,
             profile_auth,

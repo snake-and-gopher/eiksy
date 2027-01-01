@@ -65,14 +65,14 @@ function renderProfiles(focusId){
   $('profiles').replaceChildren();
   const pinned=new Set(savedProfiles.filter(p=>p.favorite).map(p=>p.id));
   const query=$('sessionSearch').value||'';
-  const profiles=sessionDirectory(savedProfiles,query,id=>pinned.has(id));
+  const profiles=sessionDirectory(savedProfiles.map(p=>({...p,searchText:p.user+'@'+p.host+':'+p.port+' '+(p.folder||'')})),query,id=>pinned.has(id));
   $('noMatches').hidden=!!profiles.length||!query.trim();
   for(const p of profiles){
     const row=document.createElement('div');
     row.className='profile';
     row.textContent=p.name;
     const sub=document.createElement('small');
-    sub.textContent=p.user+'@'+p.host+':'+p.port+' · '+(p.useKey?'Private key':'Password');
+    sub.textContent=(p.folder?p.folder+' · ':'')+p.user+'@'+p.host+':'+p.port+' · '+(p.useKey?'Private key':'Password');
     const connect=document.createElement('button');
     const online=live.some(([id])=>p.id===id);
     connect.textContent=online?'Resume':'Connect';
@@ -136,6 +136,8 @@ $('about').onclick=()=>{
 $('closeAbout').onclick=()=>$('aboutDialog').close();
 $('project').onclick=()=>Eiksy.openProject();
 function goBack(){
+  const sync=document.querySelector('.sync-dialog[open]');
+  if(sync){sync.querySelector('[data-close]').click();return true;}
   if($('fileDialog').open){cancelName();return true;}
   if($('pasteDialog').open){closePaste();return true;}
   if(selectionDialog.open){closeSelection();return true;}
@@ -905,3 +907,34 @@ function receive(event,value){
 }
 
 showSessions();
+
+if(typeof installSync==='function'){
+  const requests=new Map();
+  let serial=0;
+  window.syncReply=(id,json,error)=>{
+    const pending=requests.get(id);
+    if(!pending)return;
+    requests.delete(id);
+    try{
+      if(error)throw Error(error);
+      pending.resolve(JSON.parse(json));
+    }catch(e){pending.reject(e);}
+  };
+  function nativeSync(action,data){
+    return new Promise((resolve,reject)=>{
+      const id=++serial;
+      requests.set(id,{resolve,reject});
+      Eiksy.syncRequest(id,action,JSON.stringify(data));
+    });
+  }
+  installSync({
+    mobile:true,button:$('sync'),notify:msg=>Eiksy.toast(msg),
+    ready:()=>!term&&(!$('sessions').hidden||!$('settings').hidden),
+    call:nativeSync,local:()=>JSON.parse(Eiksy.profiles()),
+    async apply(rows){
+      await nativeSync('apply',{rows});
+      savedProfiles=JSON.parse(Eiksy.profiles()).sort((a,b)=>a.name.localeCompare(b.name));
+      renderProfiles();$('sessionNotice').textContent='';
+    }
+  });
+}

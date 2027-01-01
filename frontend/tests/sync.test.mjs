@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {syncRows,syncPlan,runSync} from '../src/sync.js';
+const a={id:'a',name:'One',host:'server',port:22,user:'ops',folder:'EU',favorite:true};
+const b={...a,id:'b'}, changed={...a,name:'Two'};
+assert.deepEqual(syncRows([{...a,password:'secret',privateKey:'secret',jump:'secret'}]),[a]);
+assert.throws(()=>syncRows([a,a]));
+assert.throws(()=>syncPlan([a],[{...a,user:'other'}]));
+assert.deepEqual(syncPlan([], [a], [a]).changes,[]);
+assert.deepEqual(syncPlan([a],[changed],[a]).changes,[changed]);
+assert.deepEqual(syncPlan([changed],[a],[a]).publish,[changed]);
+const doc=profiles=>JSON.stringify({version:1,profiles});
+let local=[a], remote=null, written, applied;
+const api={local:()=>local,apply:rows=>{applied=rows},review:()=>new Set(['a']),
+  call:(action,data)=>action==='pull'?remote:(written=data)};
+await runSync(api,{},[]);
+assert.equal(written.etag,'');
+assert.deepEqual(JSON.parse(written.text).profiles,[a]);
+remote={text:doc([b]),etag:'W/"1"'};
+await assert.rejects(runSync(api,{},[]),/ETag/);
+remote.etag='"1"';
+await assert.rejects(runSync({...api,call:action=>{
+  if(action==='pull')return remote;
+  throw Error('412');
+}}, {},[]),/412/);
+assert.equal(applied,undefined);
+remote.text=doc([changed]);
+await assert.rejects(runSync(api,{},[],true),/Conflicting/);
+await runSync(api,{},[]);
+assert.deepEqual(applied,[changed]);
+await assert.rejects(runSync({...api,review:()=>{local=[];return new Set()}},{},[]),/Local profiles changed/);

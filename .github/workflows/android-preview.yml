@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, experiment/android-apk]
-    paths: ['scripts/build-version.mjs', 'android/**', 'crates/eiksy-core/src/agent/*.tsv', 'crates/eiksy-core/src/agent/*.txt', 'frontend/src/terminalSnapshot.js', 'frontend/src/sessionDirectory.js', 'frontend/public/brand/**', 'frontend/src/terminalPicker.css', 'frontend/package*.json', '.github/workflows/android-preview.yml']
+    paths: ['scripts/build-version.mjs', 'android/**', 'crates/eiksy-core/src/agent/*.tsv', 'crates/eiksy-core/src/agent/*.txt', 'frontend/src/terminalSnapshot.js', 'frontend/src/sessionDirectory.js', 'frontend/src/sync.js', 'frontend/src/sync.css', 'frontend/public/brand/**', 'frontend/src/terminalPicker.css', 'frontend/package*.json', '.github/workflows/android-preview.yml']
 permissions:
   contents: read
 jobs:
@@ -37,8 +37,12 @@ jobs:
       - run: javac -d "$RUNNER_TEMP" android/src/CommandPolicy.java android/tests/PolicyTest.java && java -ea -cp "$RUNNER_TEMP" com.snakeandgopher.eiksy.preview.PolicyTest
       - run: node frontend/tests/terminalSnapshot.test.mjs
       - run: node frontend/tests/sessionDirectory.test.mjs
+      - run: node frontend/tests/sync.test.mjs
       - run: node android/tests/context.mjs
       - run: node --check android/assets/mobile.js && android/build.sh
+      - run: |
+          javac -encoding UTF-8 -cp android/build/bc.jar -d "$RUNNER_TEMP" android/src/SyncArchive.java android/tests/SyncArchiveTest.java
+          java -ea -cp "$RUNNER_TEMP:android/build/bc.jar" com.snakeandgopher.eiksy.preview.SyncArchiveTest
       - name: Sign Android
         id: sign
         env:

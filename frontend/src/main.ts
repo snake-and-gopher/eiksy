@@ -850,8 +850,7 @@ function openFiles(tab:Tab) {
     }catch(error){info.textContent=String(error);}
   }
   function newFile(dir:string){return edit(join(dir,''),{action:'create',path:dir});}
-  function actions(e:MouseEvent,remote:string,folder:boolean){
-    e.preventDefault();
+  function actions(e:Pick<MouseEvent,'clientX'|'clientY'>,remote:string,folder:boolean){
     const menu=document.createElement('dialog');menu.className='file-menu';
     const add=(label:string,fn:()=>void)=>menu.append(button(label,()=>{menu.close();fn();}));
     if(folder){
@@ -902,7 +901,7 @@ function openFiles(tab:Tab) {
       const label=button(row.name,()=>load(row.path));
       label.title=row.path;
       branch.dataset.directory=row.path;
-      branch.oncontextmenu=e=>actions(e,row.path,true);
+      branch.oncontextmenu=e=>{e.preventDefault();actions(e,row.path,true);};
       if(row.path===tab.path)branch.classList.add('current');
       branch.append(toggle,label);
       folders.append(branch);
@@ -911,7 +910,7 @@ function openFiles(tab:Tab) {
   }
 
   function directory(remotePath:string,entries:Entry[]){
-    if(tab.path!==remotePath)filter.value='';
+    if(list.childElementCount&&tab.path!==remotePath)filter.value='';
     tab.path=path.value=remotePath;
     tree.visit(remotePath,entries);
     renderTree();
@@ -926,10 +925,11 @@ function openFiles(tab:Tab) {
       if(entry.dir)count++;
       const item=button('',async()=>{
         if(entry.dir)return load(remote);
-        actions({preventDefault(){},clientX:item.getBoundingClientRect().left+30,clientY:item.getBoundingClientRect().top} as MouseEvent,remote,false);
+        const rect=item.getBoundingClientRect();
+        actions({clientX:rect.left+30,clientY:rect.top},remote,false);
       });
       if(entry.dir)item.dataset.directory=remote;
-      item.oncontextmenu=e=>actions(e,remote,entry.dir);
+      item.oncontextmenu=e=>{e.preventDefault();actions(e,remote,entry.dir);};
       item.className='file-row';
       item.title=entry.name;
       item.append(block('span',entry.dir?'dir-name':'file-name',entry.name),
@@ -952,7 +952,7 @@ function openFiles(tab:Tab) {
       else if(ev.kind==='downloaded')finishTransfer('Saved to '+ev.path);
       else if(ev.kind==='uploaded'){if(queue.length)await nextUpload();else{finishTransfer('Upload complete');await load(tab.path);}}
       else if(ev.kind==='failed'){if(ev.operation==='list')summary.textContent=ev.message??'Cannot load folder';else finishTransfer(ev.message??'Transfer failed');path.value=tab.path;}
-    }catch(error){report(error);}finally{tab.polling=false;}
+    }catch(error){if(transferring)finishTransfer(String(error));else report(error);}finally{tab.polling=false;}
   },180);
   tab.cleanup=()=>window.clearInterval(timer);
 }

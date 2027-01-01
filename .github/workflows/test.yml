@@ -22,11 +22,12 @@ jobs:
       - run: node frontend/tests/sessionDirectory.test.mjs
       - run: node --experimental-strip-types frontend/tests/layout.test.mjs
       - run: node --experimental-strip-types frontend/tests/logEntries.test.mjs
-      - name: Mobile SFTP layout and file review
+      - name: Desktop and mobile SFTP layout and file review
         run: |
           python3 -m venv "$RUNNER_TEMP/mobile-ui"
           "$RUNNER_TEMP/mobile-ui/bin/pip" install playwright==1.56.0
           "$RUNNER_TEMP/mobile-ui/bin/python" android/tests/files_ui.py
+          "$RUNNER_TEMP/mobile-ui/bin/python" frontend/tests/sftp_ui.py
       - name: Verify Rust-only source tree
         shell: bash
         run: |

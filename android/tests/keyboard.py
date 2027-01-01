@@ -151,6 +151,8 @@ shell("am","force-stop",package)
 if os.environ.get("UPDATE_APK"):
     subprocess.run(["adb","install","-r",os.environ["UPDATE_APK"]],check=True,timeout=60)
 shell("am","start","-W","-n",package+"/.MainActivity")
+if os.environ.get("EIKSY_VERSION"):
+    find(os.environ["EIKSY_VERSION"])
 find("tester@127.0.0.1:2222")
 find("Offline")
 tap(next(n for n in screen() if n.get("text","").lower()=="connect"))

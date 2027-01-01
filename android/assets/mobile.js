@@ -5,6 +5,8 @@ for(const image of document.querySelectorAll('img[data-label]')){
   image.addEventListener('load',loaded);
   if(image.complete)loaded();
 }
+const appVersion=Eiksy.version();
+$('address').textContent=appVersion;
 let term, fit, ctrl=false, path='.', loaded=false;
 let savedKey='',profileId='', font=Eiksy.fontSize();
 let live=[];
@@ -128,7 +130,7 @@ function edit(p={},connecting=false){
   if(!connecting||!$('submit').disabled)$('notice').textContent=saved===null?'Cannot unlock saved credentials. Enter them again.':'';
 }
 $('about').onclick=()=>{
-  $('version').textContent='Android · '+Eiksy.version();
+  $('version').textContent='Android · '+appVersion;
   $('aboutDialog').showModal();
 };
 $('closeAbout').onclick=()=>$('aboutDialog').close();
@@ -834,7 +836,7 @@ function receive(event,value){
       busy(false);
       $('ask').disabled=$('login').hidden=false;
       $('session').hidden=$('disconnect').hidden=true;
-      $('address').textContent='Android preview';
+      $('address').textContent=appVersion;
       $('notice').textContent=value;
       $('path').textContent=path='.';
       loaded=false;

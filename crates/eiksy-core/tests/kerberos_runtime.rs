@@ -167,6 +167,14 @@ fn kerberos_core_shell_sftp_and_proxyjump() {
         .unwrap()
         .iter()
         .any(|entry| entry.name == "sftp-test"));
+    let draft = format!("{remote_dir}/draft.txt");
+    client.save_checked(&draft, b"v1", None).unwrap();
+    assert!(client.save_checked(&draft, b"overwrite", None).is_err());
+    assert_eq!(client.editor_text(&draft).unwrap(), "v1");
+    client.save_checked(&draft, b"v2", Some("v1")).unwrap();
+    assert!(client.save_checked(&draft, b"stale", Some("v1")).is_err());
+    assert_eq!(client.editor_text(&draft).unwrap(), "v2");
+    client.remove_file(&draft).unwrap();
     client.rename(&remote_path, &renamed).unwrap();
     client.remove_file(&renamed).unwrap();
     client.remove_directory(&remote_dir).unwrap();

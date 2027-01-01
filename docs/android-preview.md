@@ -1,16 +1,16 @@
-# Eiksy Android preview
+# Eiksy Android
 
-Eiksy includes an experimental client for Android 9 (API 28) and newer. It uses a native Java SSH transport (JSch) and the same xterm.js packages as the desktop frontend. The APK contains no ABI-specific native libraries. It shares the SSH agent policy and prompts with desktop and uses Android Keystore for credentials.
+Eiksy includes a client for Android 9 (API 28) and newer. It uses a native Java SSH transport (JSch) and the same xterm.js packages as the desktop frontend. The APK contains no ABI-specific native libraries. It shares the SSH agent policy and prompts with desktop and uses Android Keystore for credentials.
 
 ## Install
 
-Open the **Android preview** run in GitHub Actions, download the **eiksy-android-preview** artifact, extract the ZIP and install the APK on a test device. You can also use `adb install eiksy-android-preview.apk`. The package ID is `com.snakeandgopher.eiksy.preview`. Install subsequent previews over the existing app with `adb install -r eiksy-android-preview.apk`. Android requires the same signing certificate and a non-decreasing version code. Earlier CI previews through 0.8.3 used disposable keys. Before removing one, keep independent copies of credentials and connection details. Uninstalling removes saved profiles, keys, chats and host fingerprints.
+Download `eiksy-android.apk` from [Releases](https://github.com/snake-and-gopher/eiksy/releases) and install it directly or run `adb install -r eiksy-android.apk`. The home screen shows the installed version. Existing signed installations retain their application ID and signing certificate. Older disposable builds with a different certificate require a backup before uninstalling.
 
-### Configure preview signing once
+### Configure signing once
 
 A repository administrator runs `bash android/setup-preview-key.sh` from a trusted checkout with a JDK and authenticated GitHub CLI. It reuses the local preview key in `android/build/debug.jks` or creates one, then uploads it as the Actions secret `ANDROID_DEBUG_KEYSTORE_BASE64`. Back up the keystore securely outside the checkout. The debug password is public, so keep the file itself private. Do not commit it or use it for a production release. To restore a missing secret, put the original file back in that location before running the script.
 
-Dispatch **Android preview** on a trusted branch after setup. The workflow installs a lower-version test build, saves a profile, upgrades in place and reconnects. Without the secret it only tests with a disposable key and skips APK publication. A malformed secret fails signing. Compare the SHA-256 certificate digest printed by `apksigner verify --print-certs` across builds. Local builds use the same identity only if they have the same keystore.
+Dispatch **Android** on a trusted branch after setup. The workflow installs a lower-version test build, saves a profile, upgrades in place and reconnects. Without the secret it only tests with a disposable key and skips APK publication. A malformed secret fails signing. Compare the SHA-256 certificate digest printed by `apksigner verify --print-certs` across builds. Local builds use the same identity only if they have the same keystore.
 
 ## Try it
 
@@ -31,7 +31,7 @@ npm ci --prefix frontend
 android/build.sh
 ```
 
-The script checks Maven dependency hashes and verifies the APK signature and alignment. The signed preview and local development key are in the ignored `android/build/` directory. Never use this signing key for production.
+The script checks Maven dependency hashes and verifies the APK signature and alignment. The signed APK and local development key are in the ignored `android/build/` directory. Never use this signing key for production.
 
 ## Session switching and background work
 

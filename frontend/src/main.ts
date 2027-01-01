@@ -15,9 +15,10 @@ type Profile = { id: string; name: string; host: string; port: number; username:
 type Overview = { profiles: Profile[]; storage: string; notice: string; setup?: boolean; history: {profile_name:string; launched_at:string}[] };
 type Connect = {session?:string; profile?:string; mode?:string; trust?:{host:string;port:number;fingerprint:string};denied?:boolean;warning?:string};
 type Limits={steps:number;timeout:number;share:boolean};
-type AgentResult = {command?:string;limits:Limits;step:number;review_id?:string;preview?:string;diagnostic_id?:string;messages:{role:string;text:string}[];pending?:{id:string;command:string;target_label:string};audit:{target:string;operation_hash:string;outcome:string}[];last_result?:{status:number;stdout:string;stderr:string;truncated:boolean}};
+type FileProposal={action:'read'|'create'|'edit'|'download'|'upload',path:string,text?:string,find?:string};
+type AgentResult = {file?:FileProposal;command?:string;limits:Limits;step:number;review_id?:string;preview?:string;diagnostic_id?:string;messages:{role:string;text:string}[];pending?:{id:string;command:string;target_label:string};audit:{target:string;operation_hash:string;outcome:string}[];last_result?:{status:number;stdout:string;stderr:string;truncated:boolean}};
 type ShellEvent = {kind:string;bytes?:number[];text?:string;status?:number;error?:string};
-type FileEvent = {kind:string;path?:string;entries?:Entry[];message?:string};
+type FileEvent = {kind:string;operation?:string;path?:string;entries?:Entry[];message?:string};
 type Tab = {id:string;profile:string;mode:string;panel:HTMLElement;terminal?:Terminal;fit?:FitAddon;path:string;closed:boolean;polling:boolean;cleanup?:()=>void};
 declare global { interface Window { __TAURI__?: {core:{invoke:<T>(command:string,args?:Record<string,unknown>)=>Promise<T>}} } }
 const invoke = <T>(command:string,args:Record<string,unknown>={}) => {
@@ -725,22 +726,162 @@ function openFiles(tab:Tab) {
   summary.setAttribute('role','status');
   const load=async(p:string)=>{await invoke('sftp_list',{id:tab.id,path:p||'.'});};
   path.onkeydown=e=>{if(e.key==='Enter')void load(path.value).catch(report);};
+  const filter=document.createElement('input');
+  filter.type='search';filter.placeholder='Filter files and folders';filter.setAttribute('aria-label',filter.placeholder);
+  const progress=document.createElement('progress');
+  progress.hidden=true;progress.setAttribute('aria-label','File transfer');
   const upload=document.createElement('input');
-  upload.type='file';
-  upload.hidden=true;
-  upload.onchange=()=>{
-    const f=upload.files?.[0];
-    upload.value='';
-    if(!f)return;
-    if(f.size>16*1024*1024){status('File limit is 16 MiB');return;}
-    const destination=join(tab.path,f.name);
-    if(!confirm('Upload to '+destination+'? Existing file may be overwritten.'))return;
-    void f.arrayBuffer().then(bytes=>invoke('sftp_upload',{id:tab.id,path:destination,bytes:Array.from(new Uint8Array(bytes))})).catch(report);
+  upload.type='file';upload.hidden=true;upload.multiple=true;
+  let targetDir='',transferring=false;
+  const queue: Array<{file:File,dir:string}>=[];
+  function activity(label:string){
+    summary.textContent=label;progress.hidden=!label;
+  }
+  async function nextUpload(){
+    const next=queue.shift();
+    if(!next){transferring=false;progress.hidden=true;return;}
+    const {file,dir}=next;
+    const destination=join(dir,file.name);
+    activity('Uploading '+file.name+' · '+fileSize(file.size)+' · '+queue.length+' remaining');
+    try{
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      await invoke('sftp_upload',{id:tab.id,path:destination,bytes:Array.from(bytes)});
+    }catch(error){finishTransfer(String(error));}
+  }
+  function finishTransfer(label:string){
+    queue.length=0;transferring=false;progress.hidden=true;summary.textContent=label;status(label);
+  }
+  function confirmFiles(files:File[],dir:string){
+    if(!files.length)return;
+    if(transferring)return status('Wait for the current transfer.');
+    if(files.some(f=>f.size>16*1024*1024))return status('File limit is 16 MiB per file.');
+    const d=modal('Upload to '+dir+'?');
+    const names=block('pre','transfer-list',files.map(f=>f.name+' · '+fileSize(f.size)).join('\n'));
+    d.append(names,block('p','','Existing files will be kept. The queue stops on the first error.'));
+    modalButtons(d,'Upload',async()=>{
+      transferring=true;
+      queue.push(...files.map(file=>({file,dir})));
+      void nextUpload();
+    });
+  }
+  function chooseUpload(dir:string){targetDir=dir;upload.click();}
+  upload.onchange=()=>{confirmFiles(Array.from(upload.files??[]),targetDir);upload.value='';};
+  browser.ondragover=e=>{e.preventDefault();browser.classList.add('drop-target');};
+  browser.ondragleave=e=>{if(!browser.contains(e.relatedTarget as Node|null))browser.classList.remove('drop-target');};
+  browser.ondrop=e=>{
+    e.preventDefault();browser.classList.remove('drop-target');
+    const row=(e.target as HTMLElement).closest<HTMLElement>('[data-directory]');
+    confirmFiles(Array.from(e.dataTransfer?.files??[]),row?.dataset.directory??tab.path);
   };
+  function download(remote:string){
+    if(transferring)return status('Wait for the current transfer.');
+    const d=modal('Download to Downloads?');
+    d.append(block('pre','transfer-list',remote));
+    modalButtons(d,'Download',async()=>{
+      await invoke('sftp_download',{id:tab.id,path:remote});
+      transferring=true;activity('Downloading '+remote+'…');
+    });
+  }
+  async function edit(remote:string,proposal?:FileProposal){
+    const fresh=proposal?.action==='create';
+    const d=modal(fresh?'New text file':'Edit remote file');
+    d.classList.add('file-editor');
+    const name=document.createElement('input');
+    name.value=remote;name.readOnly=!fresh;name.setAttribute('aria-label','Remote file path');
+    const host=block('div','editor-host');
+    const info=block('small','','Opening…');
+    const controls=block('footer','');
+    d.append(name,host,info,controls);
+    let busy=false, original='',dirty=false;
+    let view:ReturnType<typeof import('./fileEditor').editor>|undefined;
+    function close(){
+      if(busy)return;
+      if(view&&view.text()!==original&&!dirty){
+        dirty=true;info.textContent='Unsaved changes. Choose Discard to close.';
+        cancel.textContent='Discard';return;
+      }
+      d.close();
+    }
+    const cancel=button('Close',close);
+    controls.append(cancel);
+    d.oncancel=e=>{e.preventDefault();close();};
+    d.addEventListener('close',()=>{view?.destroy();d.classList.remove('file-editor');d.oncancel=null;},{once:true});
+    try{
+      const [{editor},old]=await Promise.all([import('./fileEditor'),fresh?'':invoke<string>('sftp_text',{id:tab.id,path:remote,original:null,content:null})]);
+      if(!d.open||!host.isConnected)return;
+      original=old;
+      let draft=old;
+      if(fresh)draft=proposal.text??'';
+      if(proposal?.action==='edit'){
+        const find=proposal.find??'',at=old.indexOf(find);
+        if(!find||at<0||old.lastIndexOf(find)!==at)throw Error('Expected text is missing or ambiguous. No change made.');
+        draft=old.slice(0,at)+(proposal.text??'')+old.slice(at+find.length);
+      }
+      const reviewing=proposal?.action==='edit'||!!draft&&fresh;
+      view=editor(host,remote,old,draft,reviewing);
+      info.textContent=reviewing?'Review the proposed changes before saving.':'UTF-8 · 1 MiB maximum';
+      const diff=button('Diff',()=>{diff.classList.toggle('active',!!view?.toggle());});
+      diff.classList.toggle('active',reviewing);
+      const share=button('Attach to AI',()=>{
+        const text=view!.excerpt();
+        if(!text.trim()||Array.from(text).length>64000||/PRIVATE KEY/i.test(text)){
+          info.textContent='Select up to 64,000 characters without private keys.';return;
+        }
+        const group=Array.from(groups.values()).find(g=>g.channels.sftp===tab);
+        if(!group?.anchor||overview.storage!=='unlocked'){info.textContent='Unlock the vault and open a session first.';return;}
+        if(view!.text()!==original){info.textContent='Save your changes before switching to AI.';return;}
+        group.view='agent';selectView(group.key);
+        if(group.agent?.dispatchEvent(new CustomEvent('file-excerpt',{detail:text,cancelable:true})))d.close();
+        else info.textContent='Finish the current AI request or remove the existing attachment first.';
+      });
+      const save=button(fresh?'Create file':'Save changes',async()=>{
+        const path=name.value;
+        if(!path.trim()||path.endsWith('/')||/[\x00-\x1f]/.test(path)){info.textContent='Enter a file path.';return;}
+        busy=true;host.inert=controls.inert=name.disabled=true;info.textContent='Saving…';
+        try{
+          await invoke('sftp_text',{id:tab.id,path,content:view!.text(),original:fresh?null:original});
+          d.close();status('Saved '+path);void load(parentDirectory(path)).catch(report);
+        }catch(e){info.textContent=String(e);}
+        finally{busy=false;host.inert=controls.inert=name.disabled=false;}
+      });
+      host.oninput=()=>{dirty=false;cancel.textContent='Close';};
+      controls.append(diff,share,save);
+      if(fresh&&!proposal.text)name.focus();
+    }catch(error){info.textContent=String(error);}
+  }
+  function newFile(dir:string){return edit(join(dir,''),{action:'create',path:dir});}
+  function actions(e:MouseEvent,remote:string,folder:boolean){
+    e.preventDefault();
+    const menu=document.createElement('dialog');menu.className='file-menu';
+    const add=(label:string,fn:()=>void)=>menu.append(button(label,()=>{menu.close();fn();}));
+    if(folder){
+      add('Open folder',()=>void load(remote).catch(report));
+      add('Upload here',()=>chooseUpload(remote));
+      add('New text file',()=>void newFile(remote));
+    }else{
+      add('Edit text',()=>void edit(remote));
+      add('Download',()=>download(remote));
+    }
+    menu.onclose=()=>menu.remove();
+    menu.onclick=event=>{if(event.target===menu)menu.close();};
+    document.body.append(menu);menu.showModal();
+    menu.style.left=Math.max(0,Math.min(e.clientX,innerWidth-menu.offsetWidth))+'px';
+    menu.style.top=Math.max(0,Math.min(e.clientY,innerHeight-menu.offsetHeight))+'px';
+  }
+  tab.panel.addEventListener('file-action',event=>{
+    const file=(event as CustomEvent<FileProposal>).detail;
+    if(file.action==='upload')chooseUpload(file.path);
+    else if(file.action==='download')download(file.path);
+    else void edit(file.path,file);
+  });
   bar.append(button('↑ Up',()=>load(parentDirectory(tab.path))),path,button('Open',()=>load(path.value)),
-    button('Refresh',()=>load(tab.path)),button('Upload',()=>upload.click()),upload);
+    button('Refresh',()=>load(tab.path)),filter,button('New text file',()=>newFile(tab.path)),button('Upload',()=>chooseUpload(tab.path)),upload);
   browser.append(folders,list);
-  tab.panel.append(bar,browser,summary);
+  tab.panel.append(bar,browser,progress,summary);
+  filter.oninput=()=>{
+    const needle=filter.value.trim().toLowerCase();
+    for(const row of Array.from(list.querySelectorAll('button')))row.hidden=!row.title.toLowerCase().includes(needle);
+  };
 
   function renderTree(){
     const scroll=folders.scrollTop;
@@ -760,6 +901,8 @@ function openFiles(tab:Tab) {
       if(tree.children.get(row.path)?.length===0)toggle.style.visibility='hidden';
       const label=button(row.name,()=>load(row.path));
       label.title=row.path;
+      branch.dataset.directory=row.path;
+      branch.oncontextmenu=e=>actions(e,row.path,true);
       if(row.path===tab.path)branch.classList.add('current');
       branch.append(toggle,label);
       folders.append(branch);
@@ -768,6 +911,7 @@ function openFiles(tab:Tab) {
   }
 
   function directory(remotePath:string,entries:Entry[]){
+    if(tab.path!==remotePath)filter.value='';
     tab.path=path.value=remotePath;
     tree.visit(remotePath,entries);
     renderTree();
@@ -782,18 +926,19 @@ function openFiles(tab:Tab) {
       if(entry.dir)count++;
       const item=button('',async()=>{
         if(entry.dir)return load(remote);
-        if(!confirm('Download '+remote+' to Downloads? Existing files will be kept.'))return;
-        await invoke('sftp_download',{id:tab.id,path:remote});
-        status('Downloading '+entry.name+'…');
+        actions({preventDefault(){},clientX:item.getBoundingClientRect().left+30,clientY:item.getBoundingClientRect().top} as MouseEvent,remote,false);
       });
+      if(entry.dir)item.dataset.directory=remote;
+      item.oncontextmenu=e=>actions(e,remote,entry.dir);
       item.className='file-row';
-      item.title=(entry.dir?'Open ':'Download ')+entry.name;
+      item.title=entry.name;
       item.append(block('span',entry.dir?'dir-name':'file-name',entry.name),
         block('span','file-size',entry.dir?'Folder':fileSize(entry.size)));
       list.append(item);
     }
     if(!entries.length)list.append(block('p','file-summary','Empty folder'));
-    summary.textContent=count+' folders  ·  '+(entries.length-count)+' files';
+    filter.dispatchEvent(new Event('input'));
+    if(!transferring)summary.textContent=count+' folders  ·  '+(entries.length-count)+' files';
   }
 
   void load('.').catch(report);
@@ -804,9 +949,9 @@ function openFiles(tab:Tab) {
       const ev=await invoke<FileEvent|null>('sftp_poll',{id:tab.id});
       if(!ev)return;
       if(ev.kind==='directory')directory(ev.path??'.',sortedEntries(ev.entries??[]));
-      else if(ev.kind==='downloaded')status('Saved to '+ev.path);
-      else if(ev.kind==='uploaded'){status('File uploaded');await load(tab.path);}
-      else if(ev.kind==='failed'){summary.textContent=ev.message??'SFTP failed';path.value=tab.path;}
+      else if(ev.kind==='downloaded')finishTransfer('Saved to '+ev.path);
+      else if(ev.kind==='uploaded'){if(queue.length)await nextUpload();else{finishTransfer('Upload complete');await load(tab.path);}}
+      else if(ev.kind==='failed'){if(ev.operation==='list')summary.textContent=ev.message??'Cannot load folder';else finishTransfer(ev.message??'Transfer failed');path.value=tab.path;}
     }catch(error){report(error);}finally{tab.polling=false;}
   },180);
   tab.cleanup=()=>window.clearInterval(timer);
@@ -842,6 +987,12 @@ function makeAgentPanel(session:string|null) {
     });
   });
   let busy=false, stopped=false;
+  panel.addEventListener('file-excerpt',event=>{
+    if(busy||!preview.hidden){event.preventDefault();return;}
+    note.textContent='File excerpt · Review for secrets. Sent once for analysis only.';
+    excerpt.value=(event as CustomEvent<string>).detail;
+    preview.hidden=false;send.textContent='Send with excerpt';
+  });
   const stop=button('Stop after current step',()=>{stopped=true;stop.disabled=true;});
   stop.hidden=true;
   const send=button('Send',async()=>{
@@ -886,7 +1037,15 @@ function makeAgentPanel(session:string|null) {
     for(const message of result.messages){const item=document.createElement('div');item.className='message '+message.role;const label=document.createElement('strong');label.textContent=message.role;const text=document.createElement('pre');text.textContent=message.text;item.append(label,text);transcript.append(item);}
     if(result.last_result){const out=document.createElement('pre');out.className='output';out.textContent='$ '+result.command+' • exit '+String(result.last_result.status)+(result.last_result.truncated?' • truncated':'')+'\n'+result.last_result.stdout+'\n'+result.last_result.stderr;transcript.append(out);}
     send.disabled=busy||!!result.pending;
-    if(result.pending&&session){
+    if(result.file&&session){
+      const file=result.file;
+      approvals.append(button('Review SFTP '+file.action,()=>{
+        const g=Array.from(groups.values()).find(g=>g.anchor===session);
+        if(!g?.channels.sftp||g.channels.sftp.closed)throw Error('Connect SFTP in this session first.');
+        g.view='sftp';selectView(g.key);
+        g.channels.sftp.panel.dispatchEvent(new CustomEvent('file-action',{detail:file}));
+      }));
+    }else if(result.pending&&session){
       const desc=document.createElement('pre');
       desc.className='pending';
       desc.textContent=result.pending.target_label+'\n'+result.pending.command;

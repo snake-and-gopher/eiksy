@@ -231,6 +231,7 @@ pub struct Audit {
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct AgentResponse {
+    pub file: Option<Value>,
     pub messages: Vec<Message>,
     pub pending: Option<Pending>,
     pub audit: Vec<Audit>,
@@ -261,6 +262,7 @@ impl Default for Limits {
 
 #[derive(Default)]
 pub struct Agent {
+    file_proposals: bool,
     loaded_scope: Option<String>,
     messages: VecDeque<Message>,
     pending: Option<Pending>,
@@ -368,6 +370,9 @@ fn context_assistance(
 }
 
 impl Agent {
+    pub fn enable_file_proposals(&mut self) {
+        self.file_proposals = true;
+    }
     fn history_key(target: &Target) -> String {
         let scope = serde_json::to_vec(target).unwrap_or_default();
         format!("ai:history:{:x}", Sha256::digest(scope))
@@ -515,6 +520,7 @@ impl Agent {
         let automatic = self.last_op.as_ref().is_some_and(tools::is_diagnostic);
         let id = self.diagnostic.as_ref().map(|(id, _)| id.clone());
         AgentResponse {
+            file: None,
             limits: self.limits,
             step: self.step,
             command: self.last_op.as_ref().map(CommandProposal::display),
@@ -719,6 +725,15 @@ impl Agent {
         } else {
             system
         };
+        let files = self.file_proposals
+            && terminal.is_none()
+            && feedback.is_none()
+            && matches!(target, Target::Ssh { .. });
+        let system = if files {
+            format!("{system}\n{}", include_str!("agent/files.txt"))
+        } else {
+            system
+        };
         let mut messages = vec![json!({"role":"system","content":system})];
         messages.extend(
             self.messages
@@ -744,6 +759,23 @@ impl Agent {
         let message = value
             .pointer("/choices/0/message")
             .ok_or("missing AI response")?;
+        if files {
+            if let Some(file) = parse_file(message)? {
+                self.push("user", text);
+                self.push(
+                    "assistant",
+                    format!(
+                        "SFTP proposal: {} {}. Review before proceeding.",
+                        file["action"].as_str().unwrap_or_default(),
+                        file["path"].as_str().unwrap_or_default()
+                    ),
+                );
+                self.persist_history(app)?;
+                let mut result = self.snapshot();
+                result.file = Some(file);
+                return Ok(result);
+            }
+        }
         let (content, proposal) = if terminal.is_some() {
             let (answer, _) = parse_reply(message, &Target::Chat)?;
             (answer, None)
@@ -932,6 +964,55 @@ impl Agent {
         }
     }
 }
+fn parse_file(message: &Value) -> Result<Option<Value>> {
+    let raw = message["content"].as_str().unwrap_or("").trim();
+    let text = raw
+        .strip_prefix("```json")
+        .or_else(|| raw.strip_prefix("```"))
+        .and_then(|s| s.strip_suffix("```"))
+        .unwrap_or(raw);
+    let Ok(obj) = serde_json::from_str::<Value>(text) else {
+        return Ok(None);
+    };
+    let Some(file) = obj.get("file") else {
+        return Ok(None);
+    };
+    let action = file["action"].as_str().ok_or("Missing file action")?;
+    let path = file["path"].as_str().ok_or("Missing file path")?;
+    if obj.as_object().map(|o| o.len()) != Some(1)
+        || message.get("tool_calls").is_some_and(|v| !v.is_null())
+        || !matches!(action, "read" | "create" | "edit" | "upload" | "download")
+        || !path.starts_with('/')
+        || path.len() > 4096
+        || path.contains("//")
+        || path.chars().any(char::is_control)
+        || (path.ends_with('/') && !(action == "upload" && path == "/"))
+        || path.split('/').any(|s| matches!(s, "." | ".."))
+        || (matches!(action, "edit" | "create") && !file["text"].is_string())
+        || (action == "edit" && file["find"].as_str().unwrap_or("").is_empty())
+    {
+        return Err("Invalid SFTP proposal".into());
+    }
+    Ok(Some(file.clone()))
+}
+
+#[test]
+fn file_requests_are_single_scoped_proposals() {
+    let request = |file: Value| parse_file(&json!({"content":json!({"file":file}).to_string()}));
+    assert!(
+        request(json!({"action":"edit","path":"/etc/test","find":"old","text":"new"}))
+            .unwrap()
+            .is_some()
+    );
+    for file in [
+        json!({"action":"delete","path":"/test"}),
+        json!({"action":"read","path":"/a/../secret"}),
+        json!({"action":"edit","path":"/test","text":"new"}),
+    ] {
+        assert!(request(file).is_err());
+    }
+}
+
 fn parse_reply(message: &Value, target: &Target) -> Result<(String, Option<CommandProposal>)> {
     let text = message
         .get("content")

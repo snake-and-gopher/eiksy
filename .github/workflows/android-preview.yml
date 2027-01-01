@@ -1,4 +1,4 @@
-name: Android preview
+name: Android
 on:
   workflow_call:
     inputs:
@@ -39,7 +39,7 @@ jobs:
       - run: node frontend/tests/sessionDirectory.test.mjs
       - run: node android/tests/context.mjs
       - run: node --check android/assets/mobile.js && android/build.sh
-      - name: Sign Android preview
+      - name: Sign Android
         id: sign
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
@@ -105,7 +105,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/ssh-test"
           source "$RUNNER_TEMP/ssh-test/bin/activate"
           pip install -q paramiko==3.5.1
-          UPDATE_APK=android/build/eiksy-android-preview.apk python android/tests/keyboard.py 2>test-error || {
+          UPDATE_APK=android/build/eiksy-android.apk python android/tests/keyboard.py 2>test-error || {
             cat test-error
             echo "::error::$(tail -9 test-error | tr '\n' ' ' | head -c 800)"
             exit 1
@@ -115,6 +115,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: steps.sign.outputs.publish == 'true'
         with:
-          name: eiksy-android-preview
-          path: android/build/eiksy-android-preview.apk
+          name: eiksy-android
+          path: android/build/eiksy-android.apk
           if-no-files-found: error

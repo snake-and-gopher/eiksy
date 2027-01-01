@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/snake-and-gopher/eiksy/releases/latest"><strong>Download for Linux or Windows</strong></a> ·
-  <a href="docs/android-preview.md"><strong>Try Android</strong></a> ·
+  <a href="docs/android-preview.md"><strong>Android</strong></a> ·
   <a href="docs/cli.md">CLI guide</a> ·
   <a href="#build-from-source">Build from source</a>
 </p>
@@ -46,7 +46,7 @@ The demo shows the development version. The [latest published release](https://g
 | --- | --- | --- |
 | Linux x64 | [Desktop](https://github.com/snake-and-gopher/eiksy/releases/latest/download/eiksy-linux-amd64) · [CLI](https://github.com/snake-and-gopher/eiksy/releases/latest/download/eiksy-cli-linux-amd64) | Make the downloaded file executable with `chmod +x` and launch it. |
 | Windows x64 | [Desktop](https://github.com/snake-and-gopher/eiksy/releases/latest/download/eiksy-windows-amd64.exe) · [CLI](https://github.com/snake-and-gopher/eiksy/releases/latest/download/eiksy-cli-windows-amd64.exe) | Run the executable. Desktop requires WebView2. |
-| Android 9+ | [Preview builds](https://github.com/snake-and-gopher/eiksy/actions/workflows/android-preview.yml) | Sign in to GitHub, open a successful run and extract the APK from `eiksy-android-preview`. [Installation and updates](docs/android-preview.md) |
+| Android 9+ | [APK](https://github.com/snake-and-gopher/eiksy/releases/latest/download/eiksy-android.apk) | [Installation and updates](docs/android-preview.md) |
 
 ### Your first desktop connection
 
@@ -113,7 +113,7 @@ cargo test --workspace
 
 For live development, run `npm run dev --prefix frontend -- --host 127.0.0.1 --port 1420 --strictPort` and `cargo run -p eiksy-desktop --no-default-features` in separate terminals.
 
-[Runtime notes](docs/rust-runtime.md) · [Build the Android preview](docs/android-preview.md)
+[Runtime notes](docs/rust-runtime.md) · [Build Android](docs/android-preview.md)
 
 </details>
 

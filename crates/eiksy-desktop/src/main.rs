@@ -429,6 +429,35 @@ async fn sftp_upload(
     .await
 }
 #[tauri::command]
+async fn sftp_text(
+    state: State<'_, Shared>,
+    id: String,
+    path: String,
+    content: Option<String>,
+    original: Option<String>,
+) -> Result<String> {
+    if content
+        .iter()
+        .chain(original.iter())
+        .any(|t| t.len() > 1024 * 1024 || t.contains('\0'))
+    {
+        return Err("Editor accepts UTF-8 text up to 1 MiB.".into());
+    }
+    let rx = work(&state, move |d| {
+        d.host
+            .require_sftp_attached(&id)
+            .map_err(msg)?
+            .edit(path, content, original)
+            .map_err(msg)
+    })
+    .await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        rx.recv().map_err(|_| "SFTP session closed".to_string())?
+    })
+    .await
+    .map_err(msg)?
+}
+#[tauri::command]
 async fn sftp_poll(
     app: tauri::AppHandle,
     state: State<'_, Shared>,
@@ -539,6 +568,7 @@ async fn ai_ask(
                 profile_id: profile_id.clone(),
             };
             let agent = d.agents.entry(id).or_default();
+            agent.enable_file_proposals();
             if let Some(excerpt) = terminal {
                 return agent.analyze_terminal(&mut d.app, target, text, excerpt);
             }
@@ -695,6 +725,7 @@ fn main() {
             sftp_list,
             sftp_download,
             sftp_upload,
+            sftp_text,
             sftp_poll,
             port_rules,
             ai_settings,

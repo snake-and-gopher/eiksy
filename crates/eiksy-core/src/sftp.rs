@@ -225,6 +225,170 @@ impl SftpClient {
         file.flush().map_err(|_| SftpError::Io)
     }
 
+    // Exclusive staging and non-overwriting rename keep existing files intact on collisions.
+    fn stage(&self, path: &str, bytes: &[u8]) -> Result<(), SftpError> {
+        let validated = validate_path(path)?;
+        let mut created = false;
+        let result = match &self.backend {
+            SftpBackend::Libssh2(s) => {
+                let mut f = s
+                    .open_mode(
+                        validated,
+                        ssh2::OpenFlags::WRITE | ssh2::OpenFlags::EXCLUSIVE,
+                        0o600,
+                        ssh2::OpenType::File,
+                    )
+                    .map_err(|_| SftpError::Io)?;
+                created = true;
+                f.write_all(bytes)
+                    .map_err(|_| SftpError::Io)
+                    .and_then(|_| f.close().map_err(|_| SftpError::Io))
+            }
+            #[cfg(any(target_os = "linux", windows))]
+            SftpBackend::Gssapi(s) => s.run(async {
+                use russh_sftp::protocol::{FileAttributes, OpenFlags};
+                use tokio::io::AsyncWriteExt;
+                let mut attr = FileAttributes::empty();
+                attr.permissions = Some(0o600);
+                let mut f = s
+                    .session
+                    .open_with_flags_and_attributes(
+                        path,
+                        OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
+                        attr,
+                    )
+                    .await
+                    .map_err(|_| SftpError::Io)?;
+                created = true;
+                f.write_all(bytes).await.map_err(|_| SftpError::Io)?;
+                f.shutdown().await.map_err(|_| SftpError::Io)
+            }),
+        };
+        if created && result.is_err() {
+            let _ = self.remove_file(path);
+        }
+        result
+    }
+    fn regular(&self, path: &str) -> Result<(u32, u32, u32), String> {
+        let validated = validate_path(path).map_err(|e| e.to_string())?;
+        let (mode, uid, gid) = match &self.backend {
+            SftpBackend::Libssh2(s) => s
+                .lstat(validated)
+                .map(|a| (a.perm, a.uid, a.gid))
+                .map_err(|_| SftpError::Io),
+            #[cfg(any(target_os = "linux", windows))]
+            SftpBackend::Gssapi(s) => s.run(async {
+                let a = s
+                    .session
+                    .symlink_metadata(path)
+                    .await
+                    .map_err(|_| SftpError::Io)?;
+                Ok((a.permissions, a.uid, a.gid))
+            }),
+        }
+        .map_err(|e| e.to_string())?;
+        match (mode, uid, gid) {
+            (Some(m), Some(u), Some(g)) if m & 0o170000 == 0o100000 => Ok((m & 0o7777, u, g)),
+            _ => Err("Only regular files with known ownership can be edited.".into()),
+        }
+    }
+    fn set_mode(&self, path: &str, mode: u32) -> Result<(), SftpError> {
+        match &self.backend {
+            SftpBackend::Libssh2(s) => s
+                .setstat(
+                    validate_path(path)?,
+                    ssh2::FileStat {
+                        size: None,
+                        uid: None,
+                        gid: None,
+                        perm: Some(mode),
+                        atime: None,
+                        mtime: None,
+                    },
+                )
+                .map_err(|_| SftpError::Io),
+            #[cfg(any(target_os = "linux", windows))]
+            SftpBackend::Gssapi(s) => s.run(async {
+                let mut a = russh_sftp::protocol::FileAttributes::empty();
+                a.permissions = Some(mode);
+                s.session
+                    .set_metadata(path, a)
+                    .await
+                    .map_err(|_| SftpError::Io)
+            }),
+        }
+    }
+    pub fn editor_text(&self, path: &str) -> Result<String, String> {
+        self.regular(path)?;
+        let bytes = self.read_file(path).map_err(|e| e.to_string())?;
+        if bytes.len() > 1024 * 1024 || bytes.contains(&0) {
+            return Err("Editor accepts UTF-8 text up to 1 MiB.".into());
+        }
+        String::from_utf8(bytes).map_err(|_| "Not UTF-8 text.".into())
+    }
+    pub fn save_checked(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        original: Option<&str>,
+    ) -> Result<(), String> {
+        validate_path(path).map_err(|e| e.to_string())?;
+        if bytes.len() > MAX_FILE_BYTES {
+            return Err(SftpError::FileTooLarge.to_string());
+        }
+        let prefix = path
+            .rsplit_once('/')
+            .map(|(dir, _)| format!("{dir}/"))
+            .unwrap_or_default();
+        let tmp = format!("{prefix}.eiksy-{:032x}", rand::random::<u128>());
+        let backup = format!("{tmp}.original");
+        self.stage(&tmp, bytes)
+            .map_err(|_| "Cannot stage file. Check directory permissions.")?;
+        let result = (|| {
+            let Some(before) = original else {
+                return self.rename_new(&tmp,path).map_err(|_|"Cannot create file. Check for an existing name or insufficient permissions.".to_string());
+            };
+            let (mode, user, group) = self.regular(path)?;
+            let (_, u, g) = self.regular(&tmp)?;
+            if mode & 0o7200 != 0o200 || (user, group) != (u, g) {
+                return Err("Cannot safely preserve ownership or permissions.".into());
+            }
+            if self.editor_text(path)? != before {
+                return Err("File changed on server. Reopen before saving.".into());
+            }
+            self.set_mode(&tmp, mode).map_err(|e| e.to_string())?;
+            self.rename_new(path, &backup)
+                .map_err(|_| "Cannot move original.")?;
+            // SFTP v3 has no portable atomic replacement. Check the moved file before publishing.
+            if self.editor_text(&backup).as_deref() != Ok(before)
+                || self.rename_new(&tmp, path).is_err()
+            {
+                self.rename_new(&backup, path)
+                    .map_err(|_| format!("Save failed. Recover original from {backup}"))?;
+                return Err("Save failed. Original restored.".into());
+            }
+            self.remove_file(&backup)
+                .map_err(|_| format!("Saved, but remove the old copy at {backup}"))?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = self.remove_file(&tmp);
+        }
+        result
+    }
+    fn rename_new(&self, source: &str, destination: &str) -> Result<(), SftpError> {
+        match &self.backend {
+            SftpBackend::Libssh2(s) => s
+                .rename(
+                    validate_path(source)?,
+                    validate_path(destination)?,
+                    Some(ssh2::RenameFlags::empty()),
+                )
+                .map_err(|_| SftpError::Io),
+            #[cfg(any(target_os = "linux", windows))]
+            SftpBackend::Gssapi(_) => self.rename(source, destination),
+        }
+    }
     pub fn create_directory(&self, path: &str) -> Result<(), SftpError> {
         let validated = validate_path(path)?;
         match &self.backend {

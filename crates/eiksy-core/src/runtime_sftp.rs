@@ -51,7 +51,9 @@ pub enum RuntimeSftpEvent {
         message: String,
     },
 }
+type FileTask = Box<dyn FnOnce(&SftpClient) + Send>;
 enum Command {
+    Task(FileTask),
     List(String),
     Download(String),
     Upload { remote: String, bytes: Vec<u8> },
@@ -86,6 +88,10 @@ impl RuntimeSftpWorker {
                 };
                 while let Ok(command) = command_rx.recv() {
                     let event = match command {
+                        Command::Task(task) => {
+                            task(&client);
+                            continue;
+                        }
                         Command::List(path) => match client.list_directory_entries(&path) {
                             Ok(entries) => RuntimeSftpEvent::Directory { path, entries },
                             Err(error) => RuntimeSftpEvent::Failed {
@@ -101,7 +107,7 @@ impl RuntimeSftpWorker {
                             },
                         },
                         Command::Upload { remote, bytes } => {
-                            match client.write_file(&remote, &bytes) {
+                            match client.save_checked(&remote, &bytes, None) {
                                 Ok(()) => RuntimeSftpEvent::Uploaded { remote },
                                 Err(error) => RuntimeSftpEvent::Failed {
                                     operation: "upload",
@@ -125,6 +131,24 @@ impl RuntimeSftpWorker {
         })
     }
 
+    pub fn edit(
+        &self,
+        path: String,
+        content: Option<String>,
+        original: Option<String>,
+    ) -> Result<mpsc::Receiver<Result<String, String>>, RuntimeSftpError> {
+        let (tx, rx) = mpsc::channel();
+        self.send(Command::Task(Box::new(move |client| {
+            let result = match content {
+                None => client.editor_text(&path),
+                Some(text) => client
+                    .save_checked(&path, text.as_bytes(), original.as_deref())
+                    .map(|_| String::new()),
+            };
+            let _ = tx.send(result);
+        })))?;
+        Ok(rx)
+    }
     pub fn list_directory(&self, path: impl Into<String>) -> Result<(), RuntimeSftpError> {
         self.send(Command::List(path.into()))
     }

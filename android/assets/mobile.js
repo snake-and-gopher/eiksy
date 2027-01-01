@@ -134,6 +134,8 @@ $('about').onclick=()=>{
 $('closeAbout').onclick=()=>$('aboutDialog').close();
 $('project').onclick=()=>Eiksy.openProject();
 function goBack(){
+  if($('pasteDialog').open){closePaste();return true;}
+  if(selectionDialog.open){closeSelection();return true;}
   if($('aboutDialog').open){$('aboutDialog').close();return true;}
   const picker=document.querySelector('dialog.terminal-picker[open]');
   if(picker){picker.close();return true;}
@@ -200,8 +202,111 @@ window.addEventListener('resize',layout);
 window.visualViewport?.addEventListener('resize',layout);
 if(window.ResizeObserver)new ResizeObserver(fitTerminal).observe($('screen'));
 layout();
-$('screen').addEventListener('pointerup',()=>{
+// Freeze rendered output only. The live PTY keeps receiving data beneath the dialog.
+const selectionDialog=$('selection'), outputText=$('outputText');
+let press;
+function cancelPress(){
+  clearTimeout(press?.timer);
+  press=null;
+}
+function closeSelection(){
+  cancelPress();
+  outputText.value='';
+  if(selectionDialog.open)selectionDialog.close();
+}
+function selectOutput(row){
+  if(!term||selectionDialog.open)return;
+  const buffer=term.buffer.active;
+  let text='',start=0,end=null,logicalStart=0;
+  const target=buffer.viewportY+(row??0);
+  for(let i=0;i<buffer.length;i++){
+    const line=buffer.getLine(i);
+    if(!line)break;
+    if(i&&!line.isWrapped){text+='\n';logicalStart=text.length;}
+    const wraps=buffer.getLine(i+1)?.isWrapped;
+    text+=line.translateToString(!wraps);
+    if(i===target)start=logicalStart;
+    if(i>=target&&!wraps&&end===null)end=text.length;
+  }
+  outputText.value=text.replace(/\n+$/,'');
+  outputText.style.fontSize=font+'px';
+  $('selectionHint').textContent='Hold text to select it. Drag the handles to adjust.';
+  selectionDialog.showModal();
+  outputText.focus();
+  outputText.setSelectionRange(start,row===undefined?start:(end??text.length));
+  const lines=text.slice(0,start).split('\n').length-1;
+  outputText.scrollTop=Math.max(0,lines-(row??0))*parseFloat(getComputedStyle(outputText).lineHeight);
+  outputText.scrollLeft=0;
+}
+$('exitSelection').onclick=closeSelection;
+selectionDialog.oncancel=closeSelection;
+$('selectAllOutput').onclick=()=>{outputText.focus();outputText.select();};
+$('copyOutput').onclick=()=>{
+  const {selectionStart:start,selectionEnd:end}=outputText;
+  if(start===end){$('selectionHint').textContent='Select text to copy first.';return;}
+  outputText.focus();
+  outputText.setSelectionRange(start,end);
+  $('selectionHint').textContent=document.execCommand('copy')?'Copied to clipboard.':'Use Copy in the Android selection menu.';
+};
+function closePaste(){
+  $('pasteText').value='';
+  if($('pasteDialog').open)$('pasteDialog').close();
+}
+function pasteText(text){
+  if(!term||!text)return;
+  if(/[^\t\r\n\P{Cc}]/u.test(text)){
+    Eiksy.toast('Cannot paste terminal control characters.');
+    return;
+  }
+  control(false);
+  term.focus();
+  term.paste(text);
+}
+function pasteClipboard(){
   if(!term)return;
+  const text=Eiksy.clipboardText();
+  if(!text){Eiksy.toast('No text available in the clipboard.');return;}
+  if(/[\r\n\t]/.test(text)){
+    $('pasteText').value=text;
+    $('pasteDialog').showModal();
+    return;
+  }
+  pasteText(text);
+}
+$('pasteDialog').oncancel=closePaste;
+$('cancelPaste').onclick=closePaste;
+$('confirmPaste').onclick=()=>{
+  const text=$('pasteText').value;
+  closePaste();
+  pasteText(text);
+};
+const screenArea=$('screen');
+screenArea.addEventListener('pointerdown',event=>{
+  cancelPress();
+  if(!term||!event.isPrimary||event.button!==0)return;
+  const {clientX:x,clientY:y,pointerId:id}=event;
+  press={id,x,y};
+  if(event.pointerType==='mouse')return;
+  const rect=screenArea.querySelector('.xterm-screen').getBoundingClientRect();
+  const row=Math.floor((y-rect.top)*term.rows/rect.height);
+  if(row>=0&&row<term.rows)press.timer=setTimeout(()=>{
+    cancelPress();
+    selectOutput(row);
+  },450);
+},true);
+screenArea.addEventListener('pointermove',event=>{
+  if(press&&Math.hypot(event.clientX-press.x,event.clientY-press.y)>10)cancelPress();
+},true);
+screenArea.addEventListener('pointercancel',cancelPress,true);
+// A synthetic tap after a long press would collapse the selected line.
+screenArea.addEventListener('touchend',event=>{
+  if(selectionDialog.open&&event.cancelable)event.preventDefault();
+},{passive:false});
+screenArea.addEventListener('contextmenu',event=>event.preventDefault());
+screenArea.addEventListener('pointerup',event=>{
+  if(!term||press?.id!==event.pointerId)return;
+  cancelPress();
+  if(term.hasSelection())return;
   term.focus();
   term.scrollToBottom();
   Eiksy.keyboard();
@@ -283,6 +388,8 @@ const codes={Esc:'\x1b',Tab:'\t','↑':'\x1b[A','↓':'\x1b[B','←':'\x1b[D','�
 for(const key of $('keys').children){
   key.onmousedown=e=>e.preventDefault();
   key.onclick=()=>{
+    if(key.id==='pasteOutput'){pasteClipboard();return;}
+    if(key.id==='selectOutput'){selectOutput();return;}
     if(key.id==='ctrl')control(!ctrl);
     else send(codes[key.textContent]);
     term.focus();
@@ -581,6 +688,8 @@ function receive(event,value){
       const connected=!!term;
       discardExcerpt();
       document.querySelector('dialog.terminal-picker[open]')?.close();
+      closeSelection();
+      closePaste();
       term?.dispose();
       term=null;
       $('screen').replaceChildren();

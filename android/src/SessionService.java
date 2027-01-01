@@ -370,6 +370,17 @@ public final class SessionService extends Service {
                 return true;
             }catch(Exception e){return false;}
         }
+        // Called only by the local terminal's Paste button. Never resolve clipboard URIs.
+        @JavascriptInterface public String clipboardText(){
+            if(active==null || destroyed || current!=Workspace.this)return "";
+            try{
+                ClipboardManager manager=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                ClipData clip=manager.getPrimaryClip();
+                if(clip==null || clip.getItemCount()==0)return "";
+                CharSequence text=clip.getItemAt(0).getText();
+                return text==null?"":text.toString();
+            }catch(SecurityException denied){return "";}
+        }
         @JavascriptInterface public void keyboard(){
             runOnUiThread(()->{
                 if(active==null || destroyed)return;

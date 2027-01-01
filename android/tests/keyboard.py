@@ -60,7 +60,11 @@ def serve():
                 if not ready.wait(30):
                     return
                 channel.sendall(b"line\r\n" * 80 + b"test $ first check\r\nalpha result\r\ntest $ second check\r\nbeta result\r\ngamma result\r\ntest $ ")
+                recent = b""
                 while data := channel.recv(256):
+                    recent = (recent + data)[-512:]
+                    if b"beta result" in recent:
+                        paste_received.set()
                     if b"\t" in data:
                         tab_received.set()
                     channel.sendall(b"\r\ntest $ ")
@@ -116,6 +120,7 @@ def check_logo(label):
 
 
 tab_received = threading.Event()
+paste_received = threading.Event()
 sizes = []
 ready = threading.Event()
 threading.Thread(target=serve, daemon=True).start()
@@ -174,6 +179,13 @@ assert tab_received.wait(5), f"Tab not received above IME: {top}, {before}, {aft
 
 shell("input","keyevent","BACK")
 time.sleep(1)
+tap(find("Select"))
+find("beta result")
+tap(find("Select all"))
+tap(find("Copy"))
+find("Copied to clipboard")
+tap(find("Done"))
+find("Ctrl")
 tap(next(n for n in screen() if n.get("text","")=="AI"))
 tap(find("Attach terminal text"))
 tap(find("second check"))
@@ -200,6 +212,14 @@ tap(find("Send"))
 tap(find("Run once"))
 find("fixture uptime OK")
 find("stderr OK")
+
+tap(next(n for n in screen() if n.get("text")=="Terminal"))
+tap(find("Paste"))
+find("Review paste")
+assert not paste_received.is_set()
+tap(find("Paste text"))
+assert paste_received.wait(5), "Clipboard text did not reach the remote PTY"
+tap(next(n for n in screen() if n.get("text")=="AI"))
 
 # Verify the service survives backgrounding and a second profile has its own shell.
 shell("input","keyevent","HOME")
